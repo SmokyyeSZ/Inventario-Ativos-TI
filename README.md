@@ -35,9 +35,13 @@ o uso da IA foi utilizado somento pra gerar o frontend e e marcar falhas ou seja
 
 ## 🛡️ Visão Geral — JESTER RISK (v4.0)
 
+<img align="right" src="./docs/assets/spore-reading.webp?v=1" width="128" alt="Spore — Mascote 3D lendo a documentação" />
+
 O **JESTER RISK** (*Jester Security Intelligence — Risk Propagation Model*) é uma plataforma web full-stack voltada a equipes de **SOC (Security Operations Center)**, Infraestrutura e Cibersegurança. O sistema unifica o gerenciamento polimórfico de ativos computacionais com um **motor algébrico espectral** que quantifica tanto o risco intrínseco de cada máquina quanto o **risco propagado lateralmente pela topologia da rede corporativa**.
 
 Ao cadastrar servidores, bancos de dados, endpoints em nuvem, gateways, firewalls e estações de trabalho, o operador modela conexões direcionais (`Outbound`, `Inbound`, `Bidirecional`), descobre vulnerabilidades via **Auto-Scan por Software/Versão** ou **Código CVE** na API oficial do **NIST NVD v2.0** e observa o recálculo instantâneo do sistema linear $(I - A) \cdot x = b$ em um grafo interativo de nível profissional construído com **`@xyflow/react` (React Flow v13)**.
+
+<br clear="right" />
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
@@ -90,7 +94,10 @@ Em `inventario/models.py`, o sistema utiliza **Herança Multi-Tabela**, **Polimo
 | `Firewall` | `Firewall` | **`0.5x`** | Ativo endurecido (*hardened*) dedicado à filtragem e contenção de perímetro. |
 | `Workstation` | `Workstation` | **`0.5x`** | Estação de usuário final com escopo local reduzido. |
 
-<img src="./docs/assets/divider.svg" alt="" width="100%" />
+<p align="center">
+  <img src="./docs/assets/spore-peeking.webp?v=1" width="128" alt="Spore espiando o motor espectral" /><br/>
+  <img src="./docs/assets/divider.svg" alt="" width="100%" />
+</p>
 
 ## 📐 Motor Matemático de Propagação Espectral
 
@@ -238,6 +245,7 @@ npm run dev
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
 <p align="center">
+  <img src="./docs/assets/spore-wave.webp?v=1" width="105" alt="Spore acenando" /><br/>
   Desenvolvido para estudos avançados de <b>Programação Orientada a Objetos, Arquitetura Full-Stack, Segurança de Aplicações e Cibersegurança Quantitativa</b>.<br/>
   <sub>JESTER RISK v4.0 · Security Intelligence &amp; Spectral Risk Propagation</sub>
 </p>
