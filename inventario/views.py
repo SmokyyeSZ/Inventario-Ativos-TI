@@ -1,15 +1,29 @@
+import math
+import time
 import numpy as np
 from django.db import transaction
 from django.db.models import Q
-from rest_framework.views import APIView
+from rest_framework import generics, status
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework import status
-from rest_framework import generics
-from .models import Equipamento, Vulnerabilidade, ConexaoRede
-from .serializers import EquipamentoSerializers, VulnerabilidadeSerializers
-from .motor_matematico import MotorMatematico
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+
 from .cve_service import CVEService
-from rest_framework.permissions import IsAuthenticated
+from .models import ConexaoRede, Equipamento, Vulnerabilidade
+from .motor_matematico import MotorMatematico
+from .permissions import IsSuperUser
+from .serializers import (
+    EquipamentoSerializers,
+    RegisterSerializer,
+    UserProfileSerializer,
+    VulnerabilidadeSerializers,
+)
+from .terminal_engine import AdminTerminalEngine
+
+VALID_DIRECOES = {'Outbound', 'Inbound', 'Bidirecional'}
+VALID_CONN_STATUS = {'Ativa', 'Monitorada', 'Bloqueada'}
 
 
 def obter_equipamentos_do_usuario(user):
@@ -26,6 +40,130 @@ def inverter_direcao(direcao: str) -> str:
     return 'Bidirecional'
 
 
+def validar_parametros_conexao(peso_raw, porta_raw, protocolo_raw, direcao_raw, status_raw):
+    """Sanitiza e valida estritamente todos os parâmetros de rede contra inputs maliciosos."""
+    try:
+        peso = float(peso_raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("peso_propagacao inválido: informe um número entre 0.0 e 1.0.") from exc
+    if not math.isfinite(peso) or peso < 0.0 or peso > 1.0:
+        raise ValueError("peso_propagacao deve estar entre 0.0 e 1.0.")
+
+    try:
+        porta = int(porta_raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("porta inválida: informe um inteiro entre 1 e 65535.") from exc
+    if porta < 1 or porta > 65535:
+        raise ValueError("porta fora do intervalo TCP/UDP permitido (1 a 65535).")
+
+    direcao = str(direcao_raw or 'Bidirecional').strip()
+    if direcao not in VALID_DIRECOES:
+        raise ValueError("direcao inválida: use Outbound, Inbound ou Bidirecional.")
+
+    status_conn = str(status_raw or 'Ativa').strip()
+    if status_conn not in VALID_CONN_STATUS:
+        raise ValueError("status de conexão inválido: use Ativa, Monitorada ou Bloqueada.")
+
+    protocolo = str(protocolo_raw or 'HTTPS').strip()[:100]
+    return peso, porta, protocolo, direcao, status_conn
+
+
+# =============================================================================
+# AUTENTICAÇÃO: CADASTRO SEGURO (S5_08), PERFIL (/me) E LOGOUT (BLACKLIST JWT)
+# =============================================================================
+
+
+class RegisterAPI(APIView):
+    """
+    Cria nova conta de analista comum com hash seguro PBKDF2-SHA256 (User.objects.create_user),
+    sem expor senha/hash na resposta, já retornando tokens JWT para auto-login.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_scope = 'auth_register'
+
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "user": UserProfileSerializer(user).data,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CurrentUserAPI(APIView):
+    """Retorna o perfil autoritativo do usuário logado (incluindo is_superuser)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(UserProfileSerializer(request.user).data, status=status.HTTP_200_OK)
+
+
+class LogoutAPI(APIView):
+    """Revoga criptograficamente o refresh token na blacklist do SimpleJWT."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        refresh_token = request.data.get("refresh")
+        if not refresh_token:
+            return Response(
+                {"erro": "O refresh token é obrigatório para encerrar a sessão com segurança."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            token = RefreshToken(refresh_token)
+            token.blacklist()
+            return Response(
+                {"mensagem": "Sessão encerrada e token revogado com sucesso."},
+                status=status.HTTP_205_RESET_CONTENT,
+            )
+        except TokenError:
+            return Response(
+                {"erro": "Refresh token inválido ou já revogado."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+# =============================================================================
+# TERMINAL ADMINISTRATIVO REAL (EXCLUSIVO PARA SUPERUSUÁRIOS)
+# =============================================================================
+
+
+class AdminTerminalAPI(APIView):
+    """
+    Executa comandos administrativos reais diretamente no ORM/MotorMatematico.
+    Restrito exclusivamente a contas is_superuser=True (403 Forbidden para usuários comuns).
+    """
+
+    permission_classes = [IsSuperUser]
+
+    def post(self, request):
+        command = request.data.get("command", "")
+        if not isinstance(command, str) or len(command) > 1000:
+            return Response(
+                {"ok": False, "output": ["[ERRO] Comando inválido ou excede 1000 caracteres."], "mutated": False},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        asset_id = request.data.get("asset_id")
+        engine = AdminTerminalEngine(actor=request.user, default_asset_id=asset_id)
+        resultado = engine.executar(command)
+        return Response(resultado, status=status.HTTP_200_OK)
+
+
+# =============================================================================
+# INVENTÁRIO, VULNERABILIDADES, CONEXÕES E MOTOR ESPECTRAL
+# =============================================================================
+
+
 class EquipamentoListCreate(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = EquipamentoSerializers
@@ -34,7 +172,11 @@ class EquipamentoListCreate(generics.ListCreateAPIView):
         return obter_equipamentos_do_usuario(self.request.user)
 
     def perform_create(self, serializer):
-        responsavel = serializer.validated_data.get('responsavel') or self.request.user
+        # Somente superusuários podem atribuir ativos a outros usuários (anti-IDOR horizontal)
+        if self.request.user.is_superuser:
+            responsavel = serializer.validated_data.get('responsavel') or self.request.user
+        else:
+            responsavel = self.request.user
         instancia = serializer.save(responsavel=responsavel)
         MotorMatematico().calcular_risco_rede()
         instancia.refresh_from_db()
@@ -42,8 +184,12 @@ class EquipamentoListCreate(generics.ListCreateAPIView):
 
 
 class VulnerabilidadesListCreate(generics.ListCreateAPIView):
-    permission_classes = [IsAuthenticated]
     serializer_class = VulnerabilidadeSerializers
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperUser()]
+        return [IsAuthenticated()]
 
     def get_queryset(self):
         if self.request.user.is_superuser:
@@ -59,7 +205,10 @@ class EquipamentoDetalheAPI(generics.RetrieveUpdateDestroyAPIView):
         return obter_equipamentos_do_usuario(self.request.user)
 
     def perform_update(self, serializer):
-        instancia = serializer.save()
+        if self.request.user.is_superuser:
+            instancia = serializer.save()
+        else:
+            instancia = serializer.save(responsavel=self.request.user)
         MotorMatematico().calcular_risco_rede()
         instancia.refresh_from_db()
 
@@ -73,18 +222,27 @@ class AdicionarConexaoAPI(APIView):
 
     def post(self, request, pk):
         try:
-            origem = obter_equipamentos_do_usuario(request.user).get(pk=pk)
+            ativos_permitidos = obter_equipamentos_do_usuario(request.user)
+            origem = ativos_permitidos.get(pk=pk)
             destino_id = request.data.get('destino_id')
-            destino = Equipamento.objects.get(pk=destino_id)
+            # Anti-IDOR (S5_10): usuário comum só pode conectar ativos sob sua própria responsabilidade
+            destino = ativos_permitidos.get(pk=destino_id)
 
-            peso = request.data.get('peso_propagacao', 0.1)
-            porta = request.data.get('porta', 443)
-            protocolo = request.data.get('protocolo', 'HTTPS')
-            direcao = request.data.get('direcao', 'Bidirecional')
-            status_conn = request.data.get('status', 'Ativa')
+            if origem.id == destino.id:
+                return Response(
+                    {"erro": "Não é permitido conectar um ativo a ele mesmo."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            peso, porta, protocolo, direcao, status_conn = validar_parametros_conexao(
+                request.data.get('peso_propagacao', 0.1),
+                request.data.get('porta', 443),
+                request.data.get('protocolo', 'HTTPS'),
+                request.data.get('direcao', 'Bidirecional'),
+                request.data.get('status', 'Ativa'),
+            )
 
             with transaction.atomic():
-                # Verifica se já existe a conexão cadastrada no sentido inverso (destino -> origem)
                 conexao_inversa = ConexaoRede.objects.filter(origem=destino, destino=origem).first()
                 if conexao_inversa:
                     conexao_inversa.peso_propagacao = peso
@@ -103,7 +261,7 @@ class AdicionarConexaoAPI(APIView):
                             'protocolo': protocolo,
                             'direcao': direcao,
                             'status': status_conn,
-                        }
+                        },
                     )
 
                 motor = MotorMatematico()
@@ -115,12 +273,13 @@ class AdicionarConexaoAPI(APIView):
                     )
 
             origem.refresh_from_db()
-
             serializer = EquipamentoSerializers(origem)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         except Equipamento.DoesNotExist:
             return Response({"erro": "Ativo não encontrado"}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as e:
+            return Response({"erro": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({"erro": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -134,26 +293,75 @@ class AdicionarCveAPI(APIView):
             codigo_cve = request.data.get('id')
 
             servico = CVEService()
-            cve = servico.buscar_e_salvar_cve(codigo_cve, request.data)
+            # Somente superusuários podem sobrescrever CVEs já existentes no catálogo global
+            cve = servico.buscar_e_salvar_cve(
+                codigo_cve,
+                request.data,
+                allow_overwrite=bool(request.user.is_superuser),
+            )
 
             if cve:
                 origem.vulnerabilidades.add(cve)
-
-                motor = MotorMatematico()
-                motor.calcular_risco_rede()
-
+                MotorMatematico().calcular_risco_rede()
                 origem.refresh_from_db()
 
                 serializer = EquipamentoSerializers(origem)
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
-
             else:
                 return Response({"erro": "CVE não encontrada na base do NIST"}, status=status.HTTP_404_NOT_FOUND)
 
         except Equipamento.DoesNotExist:
             return Response({"erro": "Ativo não encontrado"}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as e:
+            return Response({"erro": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({"erro": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ScanCvesAPI(APIView):
+    """
+    Auto-Scan híbrido de CVEs na API NIST NVD v2.0 usando o Software/SO + Versão do ativo.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = 'cve_scan'
+
+    def post(self, request, pk):
+        try:
+            ativo = obter_equipamentos_do_usuario(request.user).get(pk=pk)
+        except Equipamento.DoesNotExist:
+            return Response({"erro": "Ativo não encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+        termo = str(request.data.get("query") or ativo.sistema_operacional or ativo.nome).strip()
+        try:
+            limite = int(request.data.get("limit", 5))
+        except (TypeError, ValueError):
+            limite = 5
+
+        servico = CVEService()
+        try:
+            cves_encontradas = servico.buscar_cves_por_software(termo, limite=limite)
+        except ValueError as exc:
+            return Response({"erro": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except RuntimeError as exc:
+            return Response({"erro": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        for vuln in cves_encontradas:
+            ativo.vulnerabilidades.add(vuln)
+
+        if cves_encontradas:
+            MotorMatematico().calcular_risco_rede()
+            ativo.refresh_from_db()
+
+        return Response(
+            {
+                "query": termo,
+                "linked_count": len(cves_encontradas),
+                "linked_codes": [v.cve_code for v in cves_encontradas],
+                "asset": EquipamentoSerializers(ativo).data,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class DashboardMetricsAPI(APIView):
@@ -174,13 +382,12 @@ class DashboardMetricsAPI(APIView):
                 "heatmap": {"labels": [], "matrix": []},
                 "eigenvector_centrality": {
                     "matrix_a": [], "vector_x": [], "density": 0.0, "metrics_count": 0
-                }
+                },
             })
 
         matriz_A = np.zeros((n, n))
         id_para_indice = {ativo.id: indice for indice, ativo in enumerate(ativos)}
 
-        num_conexoes = 0
         for i, ativo in enumerate(ativos):
             for conexao in ativo.conexoes_origem.all():
                 if conexao.status == 'Bloqueada':
@@ -195,6 +402,7 @@ class DashboardMetricsAPI(APIView):
                         matriz_A[j][i] = peso
                     else:
                         matriz_A[i][j] = peso
+
         num_conexoes = int(np.count_nonzero(matriz_A))
         densidade = num_conexoes / (n * n) if n > 0 else 0
 
@@ -222,14 +430,14 @@ class DashboardMetricsAPI(APIView):
             "propagation_speed": 0.85,
             "heatmap": {
                 "labels": nomes_ativos,
-                "matrix": matriz_A.tolist()
+                "matrix": matriz_A.tolist(),
             },
             "eigenvector_centrality": {
                 "matrix_a": matriz_A.tolist(),
                 "vector_x": vetor_x,
                 "density": float(densidade),
-                "metrics_count": n
-            }
+                "metrics_count": n,
+            },
         }
 
         return Response(dados, status=status.HTTP_200_OK)
@@ -242,21 +450,30 @@ class RemoverConexaoAPI(APIView):
         try:
             ativo_atual = obter_equipamentos_do_usuario(request.user).get(pk=pk)
             with transaction.atomic():
-                conexao = ConexaoRede.objects.get(id=conexao_id)
-                conexao.porta = request.data.get('porta', conexao.porta)
-                conexao.protocolo = request.data.get('protocolo', conexao.protocolo)
-                conexao.peso_propagacao = request.data.get('peso_propagacao', conexao.peso_propagacao)
+                # Anti-IDOR (S5_10): garante que a conexão realmente pertence ao ativo do usuário
+                conexao = ConexaoRede.objects.filter(
+                    Q(origem=ativo_atual) | Q(destino=ativo_atual)
+                ).get(id=conexao_id)
 
-                nova_direcao = request.data.get('direcao')
-                if nova_direcao:
-                    # Se o usuário está editando a conexão a partir da tela do ativo de destino,
-                    # desfazemos a inversão de perspectiva antes de gravar no banco!
+                peso, porta, protocolo, direcao_req, status_conn = validar_parametros_conexao(
+                    request.data.get('peso_propagacao', conexao.peso_propagacao),
+                    request.data.get('porta', conexao.porta),
+                    request.data.get('protocolo', conexao.protocolo),
+                    request.data.get('direcao', conexao.direcao),
+                    request.data.get('status', conexao.status),
+                )
+
+                conexao.porta = porta
+                conexao.protocolo = protocolo
+                conexao.peso_propagacao = peso
+
+                if 'direcao' in request.data and request.data.get('direcao'):
                     if conexao.destino_id == ativo_atual.id and conexao.origem_id != ativo_atual.id:
-                        conexao.direcao = inverter_direcao(nova_direcao)
+                        conexao.direcao = inverter_direcao(direcao_req)
                     else:
-                        conexao.direcao = nova_direcao
+                        conexao.direcao = direcao_req
 
-                conexao.status = request.data.get('status', conexao.status)
+                conexao.status = status_conn
                 conexao.save()
 
                 if MotorMatematico().calcular_risco_rede() is None:
@@ -271,18 +488,21 @@ class RemoverConexaoAPI(APIView):
             return Response({"erro": "Ativo não encontrado"}, status=status.HTTP_404_NOT_FOUND)
         except ConexaoRede.DoesNotExist:
             return Response({"erro": "Conexão não encontrada"}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as e:
+            return Response({"erro": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({"erro": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk, conexao_id):
         try:
-            obter_equipamentos_do_usuario(request.user).get(pk=pk)
-            conexao = ConexaoRede.objects.get(id=conexao_id)
+            ativo_atual = obter_equipamentos_do_usuario(request.user).get(pk=pk)
+            # Anti-IDOR (S5_10): impede exclusão de conexões pertencentes a outros ativos/usuários
+            conexao = ConexaoRede.objects.filter(
+                Q(origem=ativo_atual) | Q(destino=ativo_atual)
+            ).get(id=conexao_id)
             conexao.delete()
 
-            motor = MotorMatematico()
-            motor.calcular_risco_rede()
-
+            MotorMatematico().calcular_risco_rede()
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         except Equipamento.DoesNotExist:
@@ -300,9 +520,7 @@ class RemoverCveAPI(APIView):
             vuln = Vulnerabilidade.objects.get(cve_code=cve_code)
             origem.vulnerabilidades.remove(vuln)
 
-            motor = MotorMatematico()
-            motor.calcular_risco_rede()
-
+            MotorMatematico().calcular_risco_rede()
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         except Equipamento.DoesNotExist:
@@ -315,6 +533,7 @@ class TestarPingAPI(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        t0 = time.perf_counter()
         try:
             ativo = obter_equipamentos_do_usuario(request.user).get(pk=pk)
             portas = list(
@@ -325,10 +544,11 @@ class TestarPingAPI(APIView):
             )
             if not portas:
                 portas = [22, 80, 443]
+            latencia_ms = max(1, round((time.perf_counter() - t0) * 1000))
             return Response({
                 "success": True,
-                "latency_ms": 6,
-                "open_ports": sorted(portas)
+                "latency_ms": latencia_ms,
+                "open_ports": sorted(portas),
             }, status=status.HTTP_200_OK)
         except Equipamento.DoesNotExist:
             return Response({"erro": "Ativo não encontrado"}, status=status.HTTP_404_NOT_FOUND)

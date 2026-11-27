@@ -1,9 +1,21 @@
+name: trab02_2026_2_12621cbs215
+
 services:
   backend:
+    container_name: trab02_2026_2_12621CBS215_backend
     build: .
     restart: unless-stopped
+    environment:
+      - DJANGO_DEBUG=${DJANGO_DEBUG:-False}
+      - DJANGO_ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS:-*}
+      - SQLITE_DB_PATH=/usr/src/app/data/db.sqlite3
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-}
+      - DJANGO_SECRET_KEY_FILE=/usr/src/app/data/.django_secret_key
+    volumes:
+      - trab02_2026_2_12621CBS215_sqlite:/usr/src/app/data
 
   frontend:
+    container_name: trab02_2026_2_12621CBS215_frontend
     build: ./frontend
     restart: unless-stopped
     depends_on:
@@ -11,3 +23,5 @@ services:
     ports:
       - "2215:80"
 
+volumes:
+  trab02_2026_2_12621CBS215_sqlite:

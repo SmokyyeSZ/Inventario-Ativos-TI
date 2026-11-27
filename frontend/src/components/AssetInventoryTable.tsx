@@ -4,6 +4,7 @@ import { Asset } from '../types';
 
 interface AssetInventoryTableProps {
   assets: Asset[];
+  isSuperuser?: boolean;
   onSelectAsset: (asset: Asset) => void;
   onEditAsset: (asset: Asset) => void;
   onConnectAsset: (asset: Asset) => void;
@@ -13,6 +14,7 @@ interface AssetInventoryTableProps {
 
 export const AssetInventoryTable: React.FC<AssetInventoryTableProps> = ({
   assets,
+  isSuperuser = false,
   onSelectAsset,
   onEditAsset,
   onConnectAsset,
@@ -236,13 +238,15 @@ export const AssetInventoryTable: React.FC<AssetInventoryTableProps> = ({
                         <Edit2 className="w-3.5 h-3.5 text-rose-400" />
                       </button>
 
-                      <button
-                        onClick={() => onConnectAsset(asset)}
-                        title="Conectar Terminal SSH / Diagnóstico"
-                        className="p-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-800 transition-colors cursor-pointer"
-                      >
-                        <Terminal className="w-3.5 h-3.5" />
-                      </button>
+                      {isSuperuser && (
+                        <button
+                          onClick={() => onConnectAsset(asset)}
+                          title="Terminal Administrativo Root (Exclusivo Superusuário)"
+                          className="p-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-700/80 transition-colors cursor-pointer"
+                        >
+                          <Terminal className="w-3.5 h-3.5" />
+                        </button>
+                      )}
 
                       <button
                         onClick={() => onDeleteAsset(asset)}

@@ -21,6 +21,7 @@ import { Asset, CveItem, NetworkConnection } from '../types';
 interface EquipmentDetailsProps {
   asset: Asset;
   allAssets: Asset[];
+  isSuperuser?: boolean;
   onSelectAnotherAsset: (asset: Asset) => void;
   onOpenEdit: () => void;
   onOpenLinkCve: () => void;
@@ -34,6 +35,7 @@ interface EquipmentDetailsProps {
 export const EquipmentDetails: React.FC<EquipmentDetailsProps> = ({
   asset,
   allAssets,
+  isSuperuser = false,
   onSelectAnotherAsset,
   onOpenEdit,
   onOpenLinkCve,
@@ -201,16 +203,18 @@ export const EquipmentDetails: React.FC<EquipmentDetailsProps> = ({
                 className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs border border-amber-400/40 shadow-[0_0_15px_rgba(245,158,11,0.35)] transition-all cursor-pointer whitespace-nowrap"
               >
                 <ShieldAlert className="w-4 h-4" />
-                Vincular CVE
+                CVEs / Auto-Scan
               </button>
 
-              <button
-                onClick={onOpenConnect}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs border border-cyan-400/40 shadow-[0_0_15px_rgba(6,182,212,0.35)] transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Terminal className="w-4 h-4" />
-                Conectar
-              </button>
+              {isSuperuser && (
+                <button
+                  onClick={onOpenConnect}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs border border-emerald-400/40 shadow-[0_0_15px_rgba(16,185,129,0.35)] transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Terminal className="w-4 h-4" />
+                  Terminal Root
+                </button>
+              )}
             </div>
           </div>
         </div>

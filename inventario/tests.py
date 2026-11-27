@@ -1,13 +1,16 @@
 """
-Suíte Completa de Testes Automatizados — JESTER RISK (30 Testes em 7 Módulos)
+Suíte Completa de Testes Automatizados — JESTER RISK (40 Testes em 9 Módulos — 100% Zero Mocks)
 Compatível com Pytest (pytest-django) e Django Test Runner (manage.py test)
 em Windows e Linux.
 """
 
-import shutil
-import subprocess
+import json
+import os
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 from django.conf import settings
@@ -31,6 +34,42 @@ from .models import (
 )
 from .motor_matematico import MotorMatematico
 from .serializers import EquipamentoSerializers
+
+
+def _iniciar_servidor_nvd_local(respostas_por_param: dict):
+    """
+    Inicia um servidor HTTP/1.1 TCP real em 127.0.0.1:<porta_efemera> para testar
+    CVEService.buscar_e_salvar_cve e buscar_cves_por_software sobre rede real,
+    eliminando 100% o uso de unittest.mock.
+    """
+
+    class _NVDHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            qs = parse_qs(parsed.query)
+            chave = qs.get("cveId", [None])[0] or qs.get("keywordSearch", [None])[0] or ""
+            payload = respostas_por_param.get(chave, {"vulnerabilities": []})
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _NVDHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    porta = server.server_address[1]
+    return server, f"http://127.0.0.1:{porta}/rest/json/cves/2.0"
+
+
+def _obter_porta_fechada_local() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -614,74 +653,91 @@ class JesterRiskFullTestSuite(TestCase):
     # MÓDULO 6: NIST NVD v2.0, Dashboard Espectral e Diagnóstico
     # =========================================================================
 
-    @patch("inventario.cve_service.requests.get")
-    def test_23_enriquecimento_cve_nist_nvd_online_mockado(self, mock_get):
-        """Simula resposta oficial da API NIST NVD v2.0 e verifica cálculo automático."""
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
-            "vulnerabilities": [
-                {
-                    "cve": {
-                        "descriptions": [{"value": "Apache Log4j2 JNDI RCE (Log4Shell)."}],
-                        "published": "2021-12-10T10:15:00.000",
-                        "metrics": {
-                            "cvssMetricV31": [
-                                {
-                                    "cvssData": {
-                                        "baseScore": 10.0,
-                                        "baseSeverity": "CRITICAL",
-                                        "attackVector": "NETWORK",
+    def test_23_enriquecimento_cve_nist_nvd_online_mockado(self):
+        """Valida consulta HTTP real do CVEService contra servidor local compatível com NIST NVD v2.0."""
+        payload_nvd = {
+            "CVE-2021-44228": {
+                "vulnerabilities": [
+                    {
+                        "cve": {
+                            "id": "CVE-2021-44228",
+                            "descriptions": [{"lang": "en", "value": "Apache Log4j2 JNDI RCE (Log4Shell)."}],
+                            "published": "2021-12-10T10:15:00.000",
+                            "metrics": {
+                                "cvssMetricV31": [
+                                    {
+                                        "cvssData": {
+                                            "baseScore": 10.0,
+                                            "baseSeverity": "CRITICAL",
+                                            "attackVector": "NETWORK",
+                                        }
                                     }
-                                }
-                            ]
-                        },
+                                ]
+                            },
+                        }
                     }
-                }
-            ]
+                ]
+            }
         }
-        mock_get.return_value = mock_response
+        server, base_url = _iniciar_servidor_nvd_local(payload_nvd)
+        anterior = os.environ.get("NVD_API_BASE_URL")
+        os.environ["NVD_API_BASE_URL"] = base_url
+        try:
+            self.client.force_authenticate(user=self.user_analista)
+            srv = Servidor.objects.create(
+                nome="SRV-Java", responsavel=self.user_analista, departamento="Core", tipo="Servidor"
+            )
 
-        self.client.force_authenticate(user=self.user_analista)
-        srv = Servidor.objects.create(
-            nome="SRV-Java", responsavel=self.user_analista, departamento="Core", tipo="Servidor"
-        )
+            res = self.client.post(
+                f"/api/equipamentos/{srv.id}/cves/",
+                {"id": "CVE-2021-44228", "modo": "api"},
+                format="json",
+            )
 
-        res = self.client.post(
-            f"/api/equipamentos/{srv.id}/cves/",
-            {"id": "CVE-2021-44228"},
-            format="json",
-        )
+            self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+            srv.refresh_from_db()
+            self.assertAlmostEqual(srv.risco_proprio, 15.0, places=2)
+            self.assertAlmostEqual(srv.risco_final, 15.0, places=2)
+        finally:
+            server.shutdown()
+            server.server_close()
+            if anterior is None:
+                os.environ.pop("NVD_API_BASE_URL", None)
+            else:
+                os.environ["NVD_API_BASE_URL"] = anterior
 
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
-        srv.refresh_from_db()
-        self.assertAlmostEqual(srv.risco_proprio, 15.0, places=2)
-        self.assertAlmostEqual(srv.risco_final, 15.0, places=2)
+    def test_24_resiliencia_fallback_manual_quando_nist_offline(self):
+        """Garante que diante de falha real de conexão TCP (porta fechada), o fallback manual salva a CVE."""
+        porta_fechada = _obter_porta_fechada_local()
+        anterior = os.environ.get("NVD_API_BASE_URL")
+        os.environ["NVD_API_BASE_URL"] = f"http://127.0.0.1:{porta_fechada}/offline"
+        try:
+            self.client.force_authenticate(user=self.user_analista)
+            ws = Workstation.objects.create(
+                nome="WS-Dev", responsavel=self.user_analista, departamento="Dev", tipo="Workstation"
+            )
 
-    @patch("inventario.cve_service.requests.get", side_effect=Exception("NIST Timeout / Offline"))
-    def test_24_resiliencia_fallback_manual_quando_nist_offline(self, _mock_get):
-        """Garante que se a internet/NIST falhar, os dados manuais do formulário são salvos."""
-        self.client.force_authenticate(user=self.user_analista)
-        ws = Workstation.objects.create(
-            nome="WS-Dev", responsavel=self.user_analista, departamento="Dev", tipo="Workstation"
-        )
+            payload_manual = {
+                "id": "CVE-2026-9999",
+                "cvss": 8.0,
+                "severidade": "High",
+                "descricao": "Zero-day interno registrado em ambiente air-gapped.",
+                "vetorAtaque": "Local / Privilege Escalation",
+                "dataDescoberta": "2026-11-06",
+                "status": "Ativa",
+            }
+            res = self.client.post(
+                f"/api/equipamentos/{ws.id}/cves/", payload_manual, format="json"
+            )
 
-        payload_manual = {
-            "id": "CVE-2026-9999",
-            "cvss": 8.0,
-            "severidade": "High",
-            "descricao": "Zero-day interno registrado em ambiente air-gapped.",
-            "vetorAtaque": "Local / Privilege Escalation",
-            "dataDescoberta": "2026-11-06",
-            "status": "Ativa",
-        }
-        res = self.client.post(
-            f"/api/equipamentos/{ws.id}/cves/", payload_manual, format="json"
-        )
-
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
-        ws.refresh_from_db()
-        self.assertAlmostEqual(ws.risco_proprio, 4.0, places=2)
+            self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+            ws.refresh_from_db()
+            self.assertAlmostEqual(ws.risco_proprio, 4.0, places=2)
+        finally:
+            if anterior is None:
+                os.environ.pop("NVD_API_BASE_URL", None)
+            else:
+                os.environ["NVD_API_BASE_URL"] = anterior
 
     def test_25_remocao_cve_e_descontaminacao_de_risco(self):
         """Testa DELETE /api/equipamentos/<pk>/cves/<cve_code>/ e redução imediata do risco."""
@@ -830,3 +886,580 @@ class JesterRiskFullTestSuite(TestCase):
         # 2º Boot (restart do container): deve detectar que 'igor' já existe sem lançar IntegrityError
         exec(codigo_seed, {})
         self.assertEqual(User.objects.filter(username="igor").count(), 1)
+
+    # =========================================================================
+    # MÓDULO 8: Sprint 5 — Cadastro (S5_08), Logout Blacklist, Anti-IDOR (S5_10) & Auto-Scan
+    # =========================================================================
+
+    @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.PBKDF2PasswordHasher"])
+    def test_31_cadastro_seguro_hash_pbkdf2_auto_login_e_isolamento(self):
+        """Valida S5_08: hash PBKDF2-SHA256, senha nunca exposta, auto-login e isolamento de ativos."""
+        # Ativo pré-existente de outro usuário que o recém-cadastrado NÃO deve ver
+        Equipamento.objects.create(
+            nome="Cofre-Admin", responsavel=self.user_admin, departamento="Sec", tipo="Database"
+        )
+
+        # 1. Senha fraca/numérica deve ser recusada pelos validadores do Django
+        res_fraca = self.client.post(
+            "/api/auth/register/",
+            {"username": "novo_analista", "password": "12345678", "passwordConfirm": "12345678"},
+            format="json",
+        )
+        self.assertEqual(res_fraca.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Cadastro válido com senha forte -> 201 + tokens JWT (auto-login) sem expor password
+        res_ok = self.client.post(
+            "/api/auth/register/",
+            {
+                "username": "analista_novo",
+                "email": "novo@empresa.com",
+                "password": "SenhaUltraSegura!2026",
+                "passwordConfirm": "SenhaUltraSegura!2026",
+            },
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
+        self.assertIn("access", res_ok.data)
+        self.assertIn("refresh", res_ok.data)
+        self.assertIn("user", res_ok.data)
+        self.assertNotIn("password", res_ok.data)
+        self.assertNotIn("password", res_ok.data["user"])
+        self.assertFalse(res_ok.data["user"]["is_superuser"])
+
+        # 3. Confirma hash criptográfico PBKDF2-SHA256 no banco (jamais texto puro)
+        usuario_db = User.objects.get(username="analista_novo")
+        self.assertTrue(usuario_db.password.startswith("pbkdf2_sha256$"))
+        self.assertFalse(usuario_db.is_superuser)
+        self.assertTrue(usuario_db.check_password("SenhaUltraSegura!2026"))
+
+        # 4. Usando o JWT recém-emitido, o usuário vê apenas seus próprios ativos (0 ativos)
+        client_novo = APIClient()
+        client_novo.credentials(HTTP_AUTHORIZATION=f"Bearer {res_ok.data['access']}")
+        res_ativos = client_novo.get("/api/equipamentos/")
+        self.assertEqual(res_ativos.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_ativos.data), 0)
+
+        # 5. Username duplicado -> 400
+        res_dup = self.client.post(
+            "/api/auth/register/",
+            {
+                "username": "ANALISTA_NOVO",
+                "password": "SenhaUltraSegura!2026",
+                "passwordConfirm": "SenhaUltraSegura!2026",
+            },
+            format="json",
+        )
+        self.assertEqual(res_dup.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_32_perfil_autenticado_me_e_logout_com_blacklist_jwt(self):
+        """Valida GET /api/auth/me/ e revogação criptográfica do refresh token em POST /api/auth/logout/."""
+        res_login = self.client.post(
+            "/api/token/",
+            {"username": "analista_soc", "password": "StrongPassword123!"},
+            format="json",
+        )
+        self.assertEqual(res_login.status_code, status.HTTP_200_OK)
+        access = res_login.data["access"]
+        refresh = res_login.data["refresh"]
+
+        client_auth = APIClient()
+        client_auth.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+        # Perfil do analista comum
+        res_me = client_auth.get("/api/auth/me/")
+        self.assertEqual(res_me.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_me.data["username"], "analista_soc")
+        self.assertFalse(res_me.data["is_superuser"])
+
+        # Logout real revogando o refresh token na blacklist
+        res_logout = client_auth.post("/api/auth/logout/", {"refresh": refresh}, format="json")
+        self.assertEqual(res_logout.status_code, status.HTTP_205_RESET_CONTENT)
+
+        # Tentar reutilizar o refresh token revogado deve retornar 401 Unauthorized
+        res_reuso = self.client.post("/api/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(res_reuso.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_33_anti_idor_conexoes_e_atribuicao_responsavel(self):
+        """Fecha IDOR (S5_10): impede edição/exclusão/conexão em recursos de terceiros e atribuição horizontal."""
+        a1 = Servidor.objects.create(
+            nome="SRV-AnalistaA", responsavel=self.user_analista, departamento="TI", tipo="Servidor"
+        )
+        b1 = Servidor.objects.create(
+            nome="SRV-AnalistaB1", responsavel=self.user_outro, departamento="Sec", tipo="Servidor"
+        )
+        b2 = Database.objects.create(
+            nome="DB-AnalistaB2", responsavel=self.user_outro, departamento="Sec", tipo="Database"
+        )
+        conn_terceiro = ConexaoRede.objects.create(
+            origem=b1, destino=b2, porta=5432, peso_propagacao=0.3, direcao="Bidirecional", status="Ativa"
+        )
+
+        self.client.force_authenticate(user=self.user_analista)
+
+        # 1. IDOR PATCH em RemoverConexaoAPI usando ativo próprio + conexao_id de terceiro -> 404
+        res_patch_idor = self.client.patch(
+            f"/api/equipamentos/{a1.id}/connections/{conn_terceiro.id}/",
+            {"status": "Bloqueada"},
+            format="json",
+        )
+        self.assertEqual(res_patch_idor.status_code, status.HTTP_404_NOT_FOUND)
+        conn_terceiro.refresh_from_db()
+        self.assertEqual(conn_terceiro.status, "Ativa")
+
+        # 2. IDOR DELETE em RemoverConexaoAPI -> 404 e conexão permanece intacta
+        res_del_idor = self.client.delete(
+            f"/api/equipamentos/{a1.id}/connections/{conn_terceiro.id}/"
+        )
+        self.assertEqual(res_del_idor.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertTrue(ConexaoRede.objects.filter(pk=conn_terceiro.id).exists())
+
+        # 3. IDOR em AdicionarConexaoAPI tentando conectar ao ativo de outro usuário -> 404
+        res_conn_terceiro = self.client.post(
+            f"/api/equipamentos/{a1.id}/connections/",
+            {"destinoId": b1.id, "pesoPropagacao": 0.2},
+            format="json",
+        )
+        self.assertEqual(res_conn_terceiro.status_code, status.HTTP_404_NOT_FOUND)
+
+        # 4. Auto-conexão (origem == destino) -> 400
+        res_self = self.client.post(
+            f"/api/equipamentos/{a1.id}/connections/",
+            {"destinoId": a1.id, "pesoPropagacao": 0.2},
+            format="json",
+        )
+        self.assertEqual(res_self.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Analista comum tentando injetar ativo sob responsabilidade de 'igor' -> forçado para o próprio analista
+        res_forjado = self.client.post(
+            "/api/equipamentos/",
+            {"nome": "SRV-Forjado", "departamento": "TI", "tipo": "Servidor", "responsavel": "igor"},
+            format="json",
+        )
+        self.assertEqual(res_forjado.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_forjado.data["responsavel"], "analista_soc")
+
+    def test_34_hardening_settings_volume_docker_e_readme_porta_2215(self):
+        """Valida S5_15, S5_20 e S5_14: env vars no settings, volume + prefixo 12621CBS215, README 2215 e CI."""
+        raiz = Path(settings.BASE_DIR)
+
+        settings_txt = (raiz / "projeto_inventario" / "settings.py").read_text(encoding="utf-8")
+        self.assertIn("os.environ.get('DJANGO_SECRET_KEY'", settings_txt)
+        self.assertIn("os.environ.get('DJANGO_DEBUG'", settings_txt)
+        self.assertIn("os.environ.get('SQLITE_DB_PATH'", settings_txt)
+        self.assertIn("rest_framework_simplejwt.token_blacklist", settings_txt)
+
+        compose_txt = (raiz / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("trab02_2026_2_12621CBS215_backend", compose_txt)
+        self.assertIn("trab02_2026_2_12621CBS215_frontend", compose_txt)
+        self.assertIn("trab02_2026_2_12621CBS215_sqlite:/usr/src/app/data", compose_txt)
+        self.assertIn("restart: unless-stopped", compose_txt)
+
+        readme_txt = (raiz / "README.md").read_text(encoding="utf-8")
+        self.assertIn("http://localhost:2215", readme_txt)
+        self.assertNotIn("http://localhost:3000", readme_txt)
+
+        ci_file = raiz / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(ci_file.exists(), ".github/workflows/ci.yml não encontrado")
+        ci_txt = ci_file.read_text(encoding="utf-8")
+        self.assertIn("pytest", ci_txt)
+        self.assertIn("pip-audit", ci_txt)
+
+    def test_35_autoscan_cves_por_software_versao_http_real(self):
+        """Valida Auto-Scan híbrido (POST /api/equipamentos/<pk>/scan-cves/) via servidor HTTP real."""
+        payload_scan = {
+            "Apache 2.4.49": {
+                "vulnerabilities": [
+                    {
+                        "cve": {
+                            "id": "CVE-2021-41773",
+                            "descriptions": [{"lang": "en", "value": "Apache 2.4.49 Path Traversal"}],
+                            "published": "2021-10-05T00:00:00.000",
+                            "metrics": {
+                                "cvssMetricV31": [
+                                    {"cvssData": {"baseScore": 7.5, "baseSeverity": "HIGH", "attackVector": "NETWORK"}}
+                                ]
+                            },
+                        }
+                    },
+                    {
+                        "cve": {
+                            "id": "CVE-2021-42013",
+                            "descriptions": [{"lang": "en", "value": "Apache 2.4.49/2.4.50 RCE"}],
+                            "published": "2021-10-07T00:00:00.000",
+                            "metrics": {
+                                "cvssMetricV31": [
+                                    {"cvssData": {"baseScore": 9.8, "baseSeverity": "CRITICAL", "attackVector": "NETWORK"}}
+                                ]
+                            },
+                        }
+                    },
+                    {
+                        "cve": {
+                            "id": "CVE-2021-00000",
+                            "descriptions": [{"lang": "en", "value": "Sem métrica CVSS"}],
+                            "published": "2021-01-01T00:00:00.000",
+                            "metrics": {},
+                        }
+                    },
+                ]
+            }
+        }
+        server, base_url = _iniciar_servidor_nvd_local(payload_scan)
+        anterior = os.environ.get("NVD_API_BASE_URL")
+        os.environ["NVD_API_BASE_URL"] = base_url
+        try:
+            self.client.force_authenticate(user=self.user_analista)
+            srv = Servidor.objects.create(
+                nome="WEB-Apache",
+                responsavel=self.user_analista,
+                departamento="Web",
+                tipo="Servidor",
+                sistema_operacional="Apache 2.4.49",
+            )
+
+            res = self.client.post(
+                f"/api/equipamentos/{srv.id}/scan-cves/",
+                {"limit": 2},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res.data["linked_count"], 2)
+            # Ordenado pela mais crítica primeiro (9.8 antes de 7.5)
+            self.assertEqual(res.data["linked_codes"], ["CVE-2021-42013", "CVE-2021-41773"])
+
+            srv.refresh_from_db()
+            # (9.8 + 7.5) * 1.5 = 25.95
+            self.assertAlmostEqual(srv.risco_final, 25.95, places=2)
+        finally:
+            server.shutdown()
+            server.server_close()
+            if anterior is None:
+                os.environ.pop("NVD_API_BASE_URL", None)
+            else:
+                os.environ["NVD_API_BASE_URL"] = anterior
+
+    # =========================================================================
+    # MÓDULO 9: Terminal Administrativo Root (Exclusivo Superusuário — Zero Mocks)
+    # =========================================================================
+
+    def test_36_terminal_admin_bloqueado_403_para_usuario_comum(self):
+        """Garante que analistas comuns recebem 403 Forbidden e anônimos recebem 401 no Terminal Admin."""
+        # Anônimo -> 401
+        res_anon = self.client.post("/api/admin/terminal/", {"command": "status"}, format="json")
+        self.assertEqual(res_anon.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Analista comum -> 403
+        self.client.force_authenticate(user=self.user_analista)
+        res_comum = self.client.post("/api/admin/terminal/", {"command": "users list"}, format="json")
+        self.assertEqual(res_comum.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_37_terminal_admin_criar_novo_superuser_promover_rebaixar_e_protecoes(self):
+        """Valida criação real de conta admin pelo terminal, visão global do novo admin e travas de auto-sabotagem."""
+        Equipamento.objects.create(
+            nome="SRV-Do-Analista", responsavel=self.user_analista, departamento="TI", tipo="Servidor"
+        )
+        self.client.force_authenticate(user=self.user_admin)
+
+        # Cria novo Superusuário Admin pelo Terminal
+        res_create = self.client.post(
+            "/api/admin/terminal/",
+            {"command": "users create admin_secundario SenhaRoot!2026 --admin --email=root2@empresa.com"},
+            format="json",
+        )
+        self.assertEqual(res_create.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_create.data["ok"])
+        self.assertTrue(res_create.data["mutated"])
+
+        novo_adm = User.objects.get(username="admin_secundario")
+        self.assertTrue(novo_adm.is_superuser)
+        self.assertTrue(novo_adm.check_password("SenhaRoot!2026"))
+
+        # Novo admin enxerga ativos de outros usuários (sem restrição de escopo comum)
+        client_novo_adm = APIClient()
+        client_novo_adm.force_authenticate(user=novo_adm)
+        res_ativos = client_novo_adm.get("/api/equipamentos/")
+        self.assertEqual(res_ativos.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_ativos.data), 1)
+
+        # Auto-rebaixamento e auto-exclusão devem ser bloqueados
+        res_self_demote = self.client.post(
+            "/api/admin/terminal/", {"command": "users demote igor"}, format="json"
+        )
+        self.assertFalse(res_self_demote.data["ok"])
+
+        res_self_del = self.client.post(
+            "/api/admin/terminal/", {"command": "users delete igor"}, format="json"
+        )
+        self.assertFalse(res_self_del.data["ok"])
+
+        # Rebaixar e remover outra conta funciona
+        res_demote = self.client.post(
+            "/api/admin/terminal/", {"command": "users demote admin_secundario"}, format="json"
+        )
+        self.assertTrue(res_demote.data["ok"])
+        novo_adm.refresh_from_db()
+        self.assertFalse(novo_adm.is_superuser)
+
+    def test_38_terminal_admin_corrigir_e_reabrir_cve_com_recalculo(self):
+        """Valida 'cve patch' e 'cve reopen' no Terminal Admin alterando status no SQLite e zerando risco."""
+        srv = Servidor.objects.create(
+            nome="SRV-Critico", responsavel=self.user_analista, departamento="Core", tipo="Servidor"
+        )
+        vuln = Vulnerabilidade.objects.create(
+            cve_code="CVE-2021-44228",
+            descricao="Log4Shell",
+            categoria="Sec",
+            severidade="Critical",
+            status="Ativa",
+            score=10.0,
+        )
+        srv.vulnerabilidades.add(vuln)
+        MotorMatematico().calcular_risco_rede()
+        srv.refresh_from_db()
+        self.assertAlmostEqual(srv.risco_final, 15.0, places=2)
+
+        self.client.force_authenticate(user=self.user_admin)
+
+        # Patch da vulnerabilidade -> status Corrigido e risco cai para 0.0
+        res_patch = self.client.post(
+            "/api/admin/terminal/", {"command": "cve patch CVE-2021-44228"}, format="json"
+        )
+        self.assertTrue(res_patch.data["ok"])
+        self.assertTrue(res_patch.data["mutated"])
+        vuln.refresh_from_db()
+        srv.refresh_from_db()
+        self.assertEqual(vuln.status, "Corrigido")
+        self.assertAlmostEqual(srv.risco_final, 0.0, places=2)
+
+        # Reabrir vulnerabilidade -> risco volta para 15.0
+        res_reopen = self.client.post(
+            "/api/admin/terminal/", {"command": "cve reopen CVE-2021-44228"}, format="json"
+        )
+        self.assertTrue(res_reopen.data["ok"])
+        srv.refresh_from_db()
+        self.assertAlmostEqual(srv.risco_final, 15.0, places=2)
+
+    def test_39_terminal_admin_quarentena_real_isolate_e_restore(self):
+        """Valida 'asset isolate' (quarentena real no DB zerando contágio lateral) e 'asset restore'."""
+        srv = Servidor.objects.create(
+            nome="SRV-Infectado", responsavel=self.user_analista, departamento="DMZ", tipo="Servidor"
+        )
+        db = Database.objects.create(
+            nome="DB-Core", responsavel=self.user_analista, departamento="Dados", tipo="Database"
+        )
+        vuln = Vulnerabilidade.objects.create(
+            cve_code="CVE-2025-8888",
+            descricao="RCE Crítico",
+            categoria="Sec",
+            severidade="Critical",
+            status="Ativa",
+            score=10.0,
+        )
+        srv.vulnerabilidades.add(vuln)
+        conn = ConexaoRede.objects.create(
+            origem=srv, destino=db, porta=5432, peso_propagacao=0.5, direcao="Bidirecional", status="Ativa"
+        )
+        MotorMatematico().calcular_risco_rede()
+        db.refresh_from_db()
+        self.assertGreater(db.risco_final, 5.0)
+
+        self.client.force_authenticate(user=self.user_admin)
+
+        # Isolar nó infectado -> bloqueia conexão no banco e zera contágio no DB-Core
+        res_iso = self.client.post(
+            "/api/admin/terminal/", {"command": "asset isolate SRV-Infectado"}, format="json"
+        )
+        self.assertTrue(res_iso.data["ok"])
+        self.assertTrue(res_iso.data["mutated"])
+        srv.refresh_from_db()
+        db.refresh_from_db()
+        conn.refresh_from_db()
+        self.assertEqual(srv.status, "isolated")
+        self.assertEqual(conn.status, "Bloqueada")
+        self.assertAlmostEqual(db.risco_final, 0.0, places=2)
+
+        # Restaurar nó -> reativa conexão e recalcula propagação
+        res_rest = self.client.post(
+            "/api/admin/terminal/", {"command": "asset restore SRV-Infectado"}, format="json"
+        )
+        self.assertTrue(res_rest.data["ok"])
+        srv.refresh_from_db()
+        db.refresh_from_db()
+        self.assertEqual(srv.status, "online")
+        self.assertGreater(db.risco_final, 5.0)
+
+    def test_40_terminal_admin_crud_ativos_conexoes_status_e_ping(self):
+        """Valida fluxo completo real via terminal: asset create/update, cve link manual, status, ping e delete."""
+        self.client.force_authenticate(user=self.user_admin)
+
+        res_create = self.client.post(
+            "/api/admin/terminal/",
+            {"command": 'asset create API-CORE Servidor 10.20.0.10 --dept="Core" --user=analista_soc --os="Ubuntu 24.04"'},
+            format="json",
+        )
+        self.assertTrue(res_create.data["ok"])
+        ativo = Equipamento.objects.get(nome="API-CORE")
+        self.assertEqual(ativo.responsavel, self.user_analista)
+
+        res_link = self.client.post(
+            "/api/admin/terminal/",
+            {"command": 'cve link API-CORE CVE-2026-0001 --manual --cvss=8.0 --sev=High --desc="Falha Real"'},
+            format="json",
+        )
+        self.assertTrue(res_link.data["ok"])
+        ativo.refresh_from_db()
+        self.assertAlmostEqual(ativo.risco_final, 12.0, places=2)
+
+        res_status = self.client.post("/api/admin/terminal/", {"command": "status"}, format="json")
+        self.assertTrue(res_status.data["ok"])
+        self.assertTrue(any("λmax" in linha for linha in res_status.data["output"]))
+
+        res_ping = self.client.post(
+            "/api/admin/terminal/", {"command": "ping", "assetId": str(ativo.id)}, format="json"
+        )
+        self.assertTrue(res_ping.data["ok"])
+
+        res_del = self.client.post(
+            "/api/admin/terminal/", {"command": "asset delete API-CORE"}, format="json"
+        )
+        self.assertTrue(res_del.data["ok"])
+        self.assertFalse(Equipamento.objects.filter(nome="API-CORE").exists())
+
+    # =========================================================================
+    # MÓDULO 10: Blindagem Contra Usuários Não Confiáveis & Higiene v4.0
+    # =========================================================================
+
+    def test_41_protecao_contra_envenenamento_cve_e_mass_assignment(self):
+        """Impede usuário comum de sobrescrever CVEs globais (CVE poisoning) e forjar risco via mass assignment."""
+        # CVE oficial crítica usada em ativo de superusuário
+        vuln_oficial = Vulnerabilidade.objects.create(
+            cve_code="CVE-2021-44228",
+            descricao="Log4Shell Oficial",
+            categoria="Cibersegurança",
+            severidade="Critical",
+            status="Ativa",
+            score=10.0,
+        )
+        srv_admin = Servidor.objects.create(
+            nome="SRV-Admin-Core", responsavel=self.user_admin, departamento="Core", tipo="Servidor"
+        )
+        srv_admin.vulnerabilidades.add(vuln_oficial)
+        MotorMatematico().calcular_risco_rede()
+
+        # Analista não confiável tenta forjar riscoFinal=0 e sobrescrever CVE-2021-44228 como Corrigido/0.1
+        self.client.force_authenticate(user=self.user_analista)
+        res_create = self.client.post(
+            "/api/equipamentos/",
+            {
+                "nome": "SRV-Analista-Untrusted",
+                "departamento": "TI",
+                "tipo": "Servidor",
+                "riscoFinal": 999.9,
+                "riscoProprio": 999.9,
+                "pesoPropagacao": 0.99,
+            },
+            format="json",
+        )
+        self.assertEqual(res_create.status_code, status.HTTP_201_CREATED)
+        ativo_analista = Equipamento.objects.get(pk=res_create.data["id"])
+        # Campos computados não podem ser forjados via mass assignment
+        self.assertAlmostEqual(ativo_analista.risco_final, 0.0, places=2)
+
+        # Tentativa de envenenar CVE-2021-44228 global via modo manual
+        res_poison = self.client.post(
+            f"/api/equipamentos/{ativo_analista.id}/cves/",
+            {
+                "id": "CVE-2021-44228",
+                "modo": "manual",
+                "cvss": 0.1,
+                "status": "Corrigido",
+                "descricao": "Adulterado por atacante",
+            },
+            format="json",
+        )
+        self.assertEqual(res_poison.status_code, status.HTTP_201_CREATED)
+
+        # A CVE oficial no banco NÃO pode ter sido alterada nem o risco do admin zerado!
+        vuln_oficial.refresh_from_db()
+        srv_admin.refresh_from_db()
+        self.assertEqual(vuln_oficial.score, 10.0)
+        self.assertEqual(vuln_oficial.status, "Ativa")
+        self.assertEqual(vuln_oficial.descricao, "Log4Shell Oficial")
+        self.assertAlmostEqual(srv_admin.risco_final, 15.0, places=2)
+
+        # Analista comum também não pode criar registros direto no catálogo global /api/vulnerabilidades/
+        res_cat = self.client.post(
+            "/api/vulnerabilidades/",
+            {
+                "cveCode": "CVE-2026-FAKE",
+                "descricao": "Spam",
+                "categoria": "Sec",
+                "severidade": "Low",
+                "status": "Ativa",
+                "score": 1.0,
+            },
+            format="json",
+        )
+        self.assertEqual(res_cat.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_42_validacao_rigorosa_inputs_maliciosos_rede_e_cvss(self):
+        """Rejeita com 400 Bad Request pesos fora de [0,1], portas inválidas, NaN/Inf, direções/tipos inválidos e CVSS > 10."""
+        self.client.force_authenticate(user=self.user_analista)
+        a1 = Servidor.objects.create(
+            nome="SRV-Val1", responsavel=self.user_analista, departamento="TI", tipo="Servidor"
+        )
+        a2 = Database.objects.create(
+            nome="DB-Val2", responsavel=self.user_analista, departamento="TI", tipo="Database"
+        )
+
+        payloads_conn_invalidos = [
+            {"destinoId": a2.id, "pesoPropagacao": -0.5, "porta": 443},
+            {"destinoId": a2.id, "pesoPropagacao": 1.5, "porta": 443},
+            {"destinoId": a2.id, "pesoPropagacao": "NaN", "porta": 443},
+            {"destinoId": a2.id, "pesoPropagacao": 0.2, "porta": 0},
+            {"destinoId": a2.id, "pesoPropagacao": 0.2, "porta": 70000},
+            {"destinoId": a2.id, "pesoPropagacao": 0.2, "porta": 443, "direcao": "Hack"},
+            {"destinoId": a2.id, "pesoPropagacao": 0.2, "porta": 443, "status": "Exploit"},
+        ]
+        for payload in payloads_conn_invalidos:
+            res = self.client.post(f"/api/equipamentos/{a1.id}/connections/", payload, format="json")
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, f"Payload deveria dar 400: {payload}")
+
+        # CVSS fora de [0, 10] ou código CVE inválido -> 400
+        for bad_cve in [
+            {"id": "CVE-2026-BAD1", "modo": "manual", "cvss": 15.0},
+            {"id": "CVE-2026-BAD2", "modo": "manual", "cvss": -3.0},
+            {"id": "CVE-2026-BAD3", "modo": "manual", "cvss": "Infinity"},
+            {"id": "INVALIDO COM ESPACO; DROP TABLE", "modo": "manual", "cvss": 5.0},
+        ]:
+            res_cve = self.client.post(f"/api/equipamentos/{a1.id}/cves/", bad_cve, format="json")
+            self.assertEqual(res_cve.status_code, status.HTTP_400_BAD_REQUEST, f"CVE deveria dar 400: {bad_cve}")
+
+        # Tipo/status de equipamento inválido -> 400
+        res_tipo = self.client.post(
+            "/api/equipamentos/",
+            {"nome": "X", "departamento": "TI", "tipo": "TipoInexistente"},
+            format="json",
+        )
+        self.assertEqual(res_tipo.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_43_hardening_nginx_dockerignore_e_higiene_repositorio(self):
+        """Audita headers de segurança no Nginx, Rate Limiting no settings, .dockerignore, .env.example e limpeza do repo."""
+        raiz = Path(settings.BASE_DIR)
+
+        nginx_txt = (raiz / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("server_tokens off;", nginx_txt)
+        self.assertIn("X-Frame-Options", nginx_txt)
+        self.assertIn("X-Content-Type-Options", nginx_txt)
+        self.assertIn("client_max_body_size", nginx_txt)
+
+        settings_txt = (raiz / "projeto_inventario" / "settings.py").read_text(encoding="utf-8")
+        self.assertIn("DEFAULT_THROTTLE_CLASSES", settings_txt)
+        self.assertIn("DATA_UPLOAD_MAX_MEMORY_SIZE", settings_txt)
+
+        self.assertTrue((raiz / ".dockerignore").exists())
+        self.assertTrue((raiz / "frontend" / ".dockerignore").exists())
+        self.assertTrue((raiz / ".env.example").exists())
+        self.assertTrue((raiz / "docs" / "GUIA_ESTUDOS_E_APRESENTACAO.md").exists())
+        self.assertFalse((raiz / "frontend" / "metadata.json").exists())
+        self.assertFalse((raiz / "frontend" / "bun.lock").exists())

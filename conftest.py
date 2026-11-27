@@ -163,13 +163,13 @@ DESCRICAO_TESTES = {
     # MÓDULO 6: CVEs (NIST NVD v2.0 & Fallback) + Dashboard & Ping
     "test_23_enriquecimento_cve_nist_nvd_online_mockado": (
         "MÓDULO 6 :: NIST NVD v2.0, Dashboard Espectral e Diagnóstico",
-        "Consulta Automática NIST NVD v2.0 (CVSS v3.1)",
-        "Simula o retorno oficial da API do NIST (ex.: Log4Shell nota 10.0), salva a CVE no banco e recalcula o risco do ativo.",
+        "Consulta HTTP Real NIST NVD v2.0 (CVSS v3.1 — Zero Mocks)",
+        "Sobe um servidor HTTP TCP local compatível com o NIST NVD v2.0 (Log4Shell nota 10.0), testa a consulta real via requests, salva no SQLite e recalcula o risco.",
     ),
     "test_24_resiliencia_fallback_manual_quando_nist_offline": (
         "MÓDULO 6 :: NIST NVD v2.0, Dashboard Espectral e Diagnóstico",
-        "Fallback Manual quando a API do NIST está Offline",
-        "Simula queda de internet na consulta ao NIST e comprova que o cadastro usa os dados enviados pelo formulário sem falhar.",
+        "Fallback Manual diante de Falha Real de Conexão TCP",
+        "Aponta o CVEService para uma porta TCP fechada real e comprova que o cadastro usa os dados manuais do formulário sem quebrar.",
     ),
     "test_25_remocao_cve_e_descontaminacao_de_risco": (
         "MÓDULO 6 :: NIST NVD v2.0, Dashboard Espectral e Diagnóstico",
@@ -201,6 +201,74 @@ DESCRICAO_TESTES = {
         "MÓDULO 7 :: Validação da Infraestrutura Docker & Deploy",
         "Execução Real e Idempotente do Script de Seed do entrypoint.sh",
         "Extrai e executa o código Python do entrypoint.sh duas vezes seguidas, provando que o superusuário 'igor' é criado no primeiro boot do container e não gera erro de duplicidade nos reinícios seguintes.",
+    ),
+    # MÓDULO 8: Sprint 5 — Cadastro Seguro (S5_08), Logout Blacklist, Anti-IDOR (S5_10) & Auto-Scan
+    "test_31_cadastro_seguro_hash_pbkdf2_auto_login_e_isolamento": (
+        "MÓDULO 8 :: Sprint 5 — Cadastro Seguro, Logout Blacklist, Anti-IDOR & Auto-Scan",
+        "Cadastro com Hash PBKDF2-SHA256, Auto-Login e Isolamento (S5_08)",
+        "Rejeita senhas fracas, cadastra usuário comum aplicando hash PBKDF2 no SQLite sem expor senha na API, emite JWT de auto-login e garante acesso restrito aos próprios ativos.",
+    ),
+    "test_32_perfil_autenticado_me_e_logout_com_blacklist_jwt": (
+        "MÓDULO 8 :: Sprint 5 — Cadastro Seguro, Logout Blacklist, Anti-IDOR & Auto-Scan",
+        "Perfil /api/auth/me/ e Logout com Blacklist Criptográfica de Refresh Token",
+        "Consulta o perfil autenticado, revoga o refresh token em /api/auth/logout/ e comprova que tentar reusar o token revogado retorna 401 Unauthorized.",
+    ),
+    "test_33_anti_idor_conexoes_e_atribuicao_responsavel": (
+        "MÓDULO 8 :: Sprint 5 — Cadastro Seguro, Logout Blacklist, Anti-IDOR & Auto-Scan",
+        "Fechamento de Brechas IDOR em Conexões e Atribuição de Responsável (S5_10)",
+        "Bloqueia PATCH/DELETE em conexao_id de terceiros (404), bloqueia ligação com ativo alheio, impede auto-conexão (400) e impede analista comum de atribuir ativo a outro usuário.",
+    ),
+    "test_34_hardening_settings_volume_docker_e_readme_porta_2215": (
+        "MÓDULO 8 :: Sprint 5 — Cadastro Seguro, Logout Blacklist, Anti-IDOR & Auto-Scan",
+        "Hardening (S5_15), Volume Persistente + Prefixo 12621CBS215 (S5_20) e CI (S5_14)",
+        "Audita leitura de SECRET_KEY/DEBUG/SQLITE_DB_PATH por variáveis de ambiente, volume persistente trab02_2026_2_12621CBS215_sqlite, porta 2215 no README e workflow GitHub Actions.",
+    ),
+    "test_35_autoscan_cves_por_software_versao_http_real": (
+        "MÓDULO 8 :: Sprint 5 — Cadastro Seguro, Logout Blacklist, Anti-IDOR & Auto-Scan",
+        "Auto-Scan Híbrido de CVEs por Software/Versão (HTTP Real)",
+        "Consulta servidor HTTP compatível com NIST NVD v2.0 (?keywordSearch), ordena pelas CVEs mais críticas, vincula automaticamente ao ativo e recalcula o risco espectral.",
+    ),
+    # MÓDULO 9: Terminal Administrativo Root (Exclusivo Superusuário)
+    "test_36_terminal_admin_bloqueado_403_para_usuario_comum": (
+        "MÓDULO 9 :: Terminal Administrativo Root (Exclusivo Superusuário)",
+        "Bloqueio RBAC do Terminal Admin (403 Forbidden para Analista Comum)",
+        "Comprova que requisições de usuários comuns para POST /api/admin/terminal/ são recusadas com 403 Forbidden e anônimos com 401.",
+    ),
+    "test_37_terminal_admin_criar_novo_superuser_promover_rebaixar_e_protecoes": (
+        "MÓDULO 9 :: Terminal Administrativo Root (Exclusivo Superusuário)",
+        "Gestão Real de Contas & Criação de Novos Superusuários Admin",
+        "Cria novo administrador via 'users create ... --admin', confirma acesso global dele aos ativos, e valida travas contra auto-rebaixamento e auto-exclusão.",
+    ),
+    "test_38_terminal_admin_corrigir_e_reabrir_cve_com_recalculo": (
+        "MÓDULO 9 :: Terminal Administrativo Root (Exclusivo Superusuário)",
+        "Remediação Real de Vulnerabilidades ('cve patch' e 'cve reopen')",
+        "Altera o status da CVE para 'Corrigido' no banco via terminal derrubando o risco final de 15.0 para 0.0, e reabre confirmando retorno a 15.0.",
+    ),
+    "test_39_terminal_admin_quarentena_real_isolate_e_restore": (
+        "MÓDULO 9 :: Terminal Administrativo Root (Exclusivo Superusuário)",
+        "Quarentena Real de Ativo Comprometido ('asset isolate' e 'asset restore')",
+        "Isola ativo infectado bloqueando todas as conexões no banco (zerando o contágio lateral no vizinho) e restaura validando invertibilidade da matriz.",
+    ),
+    "test_40_terminal_admin_crud_ativos_conexoes_status_e_ping": (
+        "MÓDULO 9 :: Terminal Administrativo Root (Exclusivo Superusuário)",
+        "Operações Completas de Ativos, Vínculo CVE, Telemetria e Ping Real no Terminal",
+        "Executa criação/vínculo manual/status/ping/exclusão diretamente via Terminal Root validando todas as mutações reais no SQLite.",
+    ),
+    # MÓDULO 10: Blindagem Contra Usuários Não Confiáveis & Higiene v4.0
+    "test_41_protecao_contra_envenenamento_cve_e_mass_assignment": (
+        "MÓDULO 10 :: Blindagem Contra Usuários Não Confiáveis & Higiene v4.0",
+        "Anti-Envenenamento de CVE Global, Anti-Mass-Assignment e RBAC no Catálogo",
+        "Impede analista não confiável de sobrescrever CVEs compartilhadas (ex.: Log4Shell), de forjar riscoFinal via POST/PATCH ou de poluir /api/vulnerabilidades/ (403).",
+    ),
+    "test_42_validacao_rigorosa_inputs_maliciosos_rede_e_cvss": (
+        "MÓDULO 10 :: Blindagem Contra Usuários Não Confiáveis & Higiene v4.0",
+        "Sanitização Estrita de Inputs Maliciosos (NaN/Inf, Pesos, Portas e CVSS)",
+        "Bloqueia com HTTP 400 pesos fora de [0,1], portas inválidas, NaN/Infinity, direções/tipos forjados e códigos CVE com caracteres maliciosos.",
+    ),
+    "test_43_hardening_nginx_dockerignore_e_higiene_repositorio": (
+        "MÓDULO 10 :: Blindagem Contra Usuários Não Confiáveis & Higiene v4.0",
+        "Hardening Nginx, Rate Limiting, .dockerignore, .env.example e Repo Limpo",
+        "Verifica cabeçalhos de segurança no Nginx (X-Frame-Options, nosniff, server_tokens off), throttling e limite de payload no Django, .dockerignore e limpeza de artefatos órfãos.",
     ),
 }
 

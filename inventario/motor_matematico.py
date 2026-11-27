@@ -57,7 +57,6 @@ class MotorMatematico:
 
         solve = np.linalg.solve(mi - matriz_A, vetor_b)
 
-        # Para cada ativo, calcula o maior peso de propagação envolvendo ele (linha ou coluna)
         for i, ativo in enumerate(ativos):
             ativo.risco_proprio = round(float(vetor_b[i]), 2)
             ativo.risco_final = round(float(solve[i]), 2)

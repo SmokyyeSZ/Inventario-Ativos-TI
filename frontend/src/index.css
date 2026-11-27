@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
 
 @layer base {
   :root {
@@ -6,7 +7,7 @@
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
-  
+
   body {
     font-family: var(--font-sans);
     background-color: #070b12;
@@ -20,7 +21,7 @@
 }
 
 .cyber-grid {
-  background-image: 
+  background-image:
     linear-gradient(to right, rgba(239, 68, 68, 0.05) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
   background-size: 24px 24px;
@@ -29,6 +30,42 @@
 .cyber-dots {
   background-image: radial-gradient(rgba(244, 63, 94, 0.12) 1px, transparent 1px);
   background-size: 18px 18px;
+}
+
+/* Tema Cyber Dark para controles nativos do @xyflow/react (React Flow) */
+.jester-flow .react-flow__controls {
+  background: #0a1120;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 0.6rem;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.jester-flow .react-flow__controls-button {
+  background: #0a1120;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+  color: #cbd5e1;
+  fill: #cbd5e1;
+  width: 30px;
+  height: 30px;
+}
+
+.jester-flow .react-flow__controls-button:hover {
+  background: #131f38;
+  color: #22d3ee;
+  fill: #22d3ee;
+}
+
+.jester-flow .react-flow__minimap {
+  background: rgba(7, 11, 19, 0.92);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 0.6rem;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.jester-flow .react-flow__attribution {
+  display: none;
 }
 
 ::-webkit-scrollbar {

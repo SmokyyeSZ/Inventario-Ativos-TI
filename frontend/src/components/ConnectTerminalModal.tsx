@@ -1,40 +1,110 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { X, Terminal as TerminalIcon, Radio, RefreshCw, Send, CheckCircle2, AlertTriangle } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import axios from 'axios';
+import { X, Terminal as TerminalIcon, Send, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { Asset } from '../types';
-import { testConnectionPing } from '../services/api';
+import { executeAdminTerminalCommand, testConnectionPing } from '../services/api';
+import { getTerminalSuggestions, TerminalSuggestion } from '../utils/terminalCommands';
 
 interface ConnectTerminalModalProps {
   asset: Asset;
+  allAssets?: Asset[];
   isOpen: boolean;
+  isSuperuser: boolean;
   onClose: () => void;
+  onMutated: () => Promise<void> | void;
 }
 
-export const ConnectTerminalModal: React.FC<ConnectTerminalModalProps> = ({ asset, isOpen, onClose }) => {
-  const [logs, setLogs] = useState<string[]>([]);
+interface LogLine {
+  kind: 'cmd' | 'ok' | 'error' | 'info';
+  text: string;
+}
+
+export const ConnectTerminalModal: React.FC<ConnectTerminalModalProps> = ({
+  asset,
+  allAssets = [],
+  isOpen,
+  isSuperuser,
+  onClose,
+  onMutated,
+}) => {
+  const [logs, setLogs] = useState<LogLine[]>([]);
   const [command, setCommand] = useState('');
-  const [isConnected, setIsConnected] = useState(false);
-  const [pingStats, setPingStats] = useState<{ latencyMs: number; openPorts: number[] }>({
-    latencyMs: 8,
-    openPorts: [22, 443, 5432],
+  const [isExecuting, setIsExecuting] = useState(false);
+  const [selectedSugIdx, setSelectedSugIdx] = useState(0);
+  const [hideSuggestions, setHideSuggestions] = useState(false);
+  const [pingStats, setPingStats] = useState<{ latencyMs: number | null; openPorts: number[] }>({
+    latencyMs: null,
+    openPorts: [],
   });
   const terminalEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const assetList = useMemo(
+    () => (allAssets.length > 0 ? allAssets : [asset]),
+    [allAssets, asset]
+  );
+
+  const suggestions = useMemo(
+    () => (hideSuggestions ? [] : getTerminalSuggestions(command, assetList, 5)),
+    [command, assetList, hideSuggestions]
+  );
+
+  const inlineGhost = useMemo(() => {
+    if (!command || suggestions.length === 0) return '';
+    const active = suggestions[selectedSugIdx] || suggestions[0];
+    if (
+      active.insertText.toLowerCase().startsWith(command.toLowerCase()) &&
+      active.insertText.length > command.length
+    ) {
+      return active.insertText.slice(command.length);
+    }
+    return '';
+  }, [command, suggestions, selectedSugIdx]);
 
   useEffect(() => {
-    if (isOpen) {
+    setSelectedSugIdx(0);
+  }, [command]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (!isSuperuser) {
       setLogs([
-        `[SOC-NET] Iniciando handshake seguro para o nó ${asset.nome} (${asset.ip})...`,
-        `[SOC-NET] Protocolo: TLS 1.3 / SSH-RSA 4096-bit hardlink...`,
-        `[SOC-NET] Autenticado com sucesso via certificado de infraestrutura.`,
-        `[SYS-INFO] Host: ${asset.nome} | OS: ${asset.sistemaOperacional}`,
-        `[SECURITY] Nível de Risco Ativo: ${asset.riscoFinal} (Exposição x${(asset.fatorExposicao ?? 1.0).toFixed(1)})`,
-        `[PROMPT] Digite um comando ou utilize os testes rápidos abaixo.`,
+        {
+          kind: 'error',
+          text: '[403 FORBIDDEN] Acesso ao Terminal Administrativo restrito a Superusuários.',
+        },
       ]);
-      setIsConnected(true);
-      testConnectionPing(asset.id).then((res) => {
-        setPingStats({ latencyMs: res.latencyMs, openPorts: res.openPorts });
-      });
+      return;
     }
-  }, [isOpen, asset]);
+
+    setLogs([
+      {
+        kind: 'ok',
+        text: `[ROOT-CONSOLE] Sessão administrativa real vinculada ao ativo #${asset.id} (${asset.nome} | ${asset.ip || 'sem IP'})`,
+      },
+      {
+        kind: 'info',
+        text: `[ATRIBUTOS] Tipo: ${asset.tipo} (x${(asset.fatorExposicao ?? 1.0).toFixed(1)}) | SO: ${asset.sistemaOperacional || '-'} | Status: ${asset.status}`,
+      },
+      {
+        kind: 'info',
+        text: `[RISCO ATUAL] Risco Final: ${asset.riscoFinal.toFixed(2)} | CVEs: ${asset.cves.length} | Conexões: ${asset.conexoes.length}`,
+      },
+      {
+        kind: 'info',
+        text: '[PROMPT] Digite parte de um comando e aperte [Tab] para autocompletar, ou use os atalhos acima.',
+      },
+    ]);
+
+    testConnectionPing(asset.id)
+      .then((res) => {
+        setPingStats({ latencyMs: res.latencyMs, openPorts: res.openPorts });
+      })
+      .catch(() => {
+        setPingStats({ latencyMs: null, openPorts: [] });
+      });
+  }, [isOpen, isSuperuser, asset.id]);
 
   useEffect(() => {
     terminalEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -42,182 +112,271 @@ export const ConnectTerminalModal: React.FC<ConnectTerminalModalProps> = ({ asse
 
   if (!isOpen) return null;
 
-  const handleSendCommand = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!command.trim()) return;
+  const applySuggestion = (sug: TerminalSuggestion) => {
+    setCommand(sug.insertText);
+    setHideSuggestions(false);
+    setSelectedSugIdx(0);
+    inputRef.current?.focus();
+  };
 
-    const cmd = command.trim();
-    const newLogs = [...logs, `sec-operator@jester-console:~$ ${cmd}`];
+  const runRealCommand = async (rawCmd: string) => {
+    const trimmed = rawCmd.trim();
+    if (!trimmed || isExecuting) return;
 
-    if (cmd.toLowerCase() === 'clear') {
+    if (trimmed.toLowerCase() === 'clear') {
       setLogs([]);
       setCommand('');
       return;
-    } else if (cmd.toLowerCase() === 'help') {
-      newLogs.push(
-        'Comandos disponíveis:',
-        '  ping              - Medir tempo de resposta ICMP',
-        '  netstat           - Listar portas e conexões ativas',
-        '  risk-eval         - Calcular propagação de risco local',
-        '  isolate           - Enviar sinal de contenção de rede',
-        '  clear             - Limpar console'
-      );
-    } else if (cmd.toLowerCase() === 'ping') {
-      newLogs.push(
-        `64 bytes de ${asset.ip}: icmp_seq=1 ttl=64 time=${pingStats.latencyMs}.2 ms`,
-        `64 bytes de ${asset.ip}: icmp_seq=2 ttl=64 time=${pingStats.latencyMs - 1}.8 ms`,
-        `--- estatísticas de ping para ${asset.ip} ---`,
-        `2 pacotes transmitidos, 2 recebidos, 0% perda de pacotes`
-      );
-    } else if (cmd.toLowerCase() === 'netstat') {
-      newLogs.push(
-        'Conexões estabelecidas:',
-        `  TCP ${asset.ip}:5432 -> ESTABLISHED`,
-        `  TCP ${asset.ip}:22   -> LISTEN (SSH Remote)`,
-        `  TCP ${asset.ip}:443  -> ESTABLISHED (Encrypted)`
-      );
-    } else if (cmd.toLowerCase() === 'risk-eval') {
-      newLogs.push(
-        `[CÁLCULO EIGENVECTOR] Matriz de Adjacência: A[${asset.nome}]`,
-        `[SCORE LOCAL] Risco calculado: ${asset.riscoFinal} / 10.0`,
-        `[PROPAGAÇÃO λmax] Fator de contaminação estimada: ${(asset.pesoPropagacao * 100).toFixed(0)}%`
-      );
-    } else if (cmd.toLowerCase() === 'isolate') {
-      newLogs.push(
-        `[FIREWALL ALERT] Sinal de contenção acionado para ${asset.ip}.`,
-        `[FIREWALL ALERT] Regras de quarentena aplicadas com sucesso.`
-      );
-    } else {
-      newLogs.push(`sh: comando desconhecido: "${cmd}". Digite 'help' para ajuda.`);
     }
 
-    setLogs(newLogs);
+    setLogs((prev) => [...prev, { kind: 'cmd', text: `root@${asset.nome}:~$ ${trimmed}` }]);
     setCommand('');
+    setHideSuggestions(false);
+    setIsExecuting(true);
+
+    try {
+      const res = await executeAdminTerminalCommand(trimmed, asset.id);
+      const entries: LogLine[] = res.output.map((line) => ({
+        kind: !res.ok
+          ? 'error'
+          : line.startsWith('[OK]') || line.startsWith('[QUARENTENA') || line.startsWith('[AUTO-SCAN')
+          ? 'ok'
+          : 'info',
+        text: line,
+      }));
+      setLogs((prev) => [...prev, ...entries]);
+
+      if (res.mutated) {
+        await onMutated();
+        testConnectionPing(asset.id)
+          .then((p) => setPingStats({ latencyMs: p.latencyMs, openPorts: p.openPorts }))
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      let msg = 'Falha ao executar comando no servidor Django.';
+      if (axios.isAxiosError(err)) {
+        if (err.response?.status === 403) {
+          msg = '403 Forbidden: operação permitida apenas para Superusuários Administradores.';
+        } else if (err.response?.data?.erro) {
+          msg = String(err.response.data.erro);
+        }
+      }
+      setLogs((prev) => [...prev, { kind: 'error', text: `[ERRO] ${msg}` }]);
+    } finally {
+      setIsExecuting(false);
+      inputRef.current?.focus();
+    }
   };
 
-  const runQuickAction = (actionName: string) => {
-    if (actionName === 'ping') {
-      setLogs((prev) => [
-        ...prev,
-        `sec-operator@jester-console:~$ ping ${asset.ip}`,
-        `PING ${asset.ip} 56(84) bytes de dados.`,
-        `64 bytes de ${asset.ip}: icmp_seq=1 ttl=64 time=${pingStats.latencyMs}.4 ms`,
-        `RTT médio: ${pingStats.latencyMs}ms | Conectividade 100% OK`,
-      ]);
-    } else if (actionName === 'ports') {
-      setLogs((prev) => [
-        ...prev,
-        `sec-operator@jester-console:~$ nmap -sS -T4 ${asset.ip}`,
-        `Varredura concluída em 0.42s`,
-        `PORTA    ESTADO  SERVIÇO`,
-        `22/tcp   aberta  ssh (OpenSSH 8.9p1)`,
-        `443/tcp  aberta  https (TLS 1.3)`,
-        `5432/tcp aberta  postgresql (15.4)`,
-      ]);
-    } else if (actionName === 'cve-audit') {
-      setLogs((prev) => [
-        ...prev,
-        `sec-operator@jester-console:~$ jester-audit --target ${asset.nome}`,
-        `[AUDIT] Total de CVEs mapeadas: ${asset.cves.length}`,
-        ...asset.cves.map((c) => `  * ${c.id} (CVSS ${c.cvss}) - ${c.status}`),
-        `[AUDIT] Status de propagação: Crítico`,
-      ]);
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Tab' && suggestions.length > 0) {
+      e.preventDefault();
+      applySuggestion(suggestions[selectedSugIdx] || suggestions[0]);
+      return;
+    }
+    if (e.key === 'Escape' && suggestions.length > 0) {
+      e.preventDefault();
+      setHideSuggestions(true);
+      return;
+    }
+    if (suggestions.length > 0 && command.trim().length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedSugIdx((prev) => (prev + 1) % suggestions.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedSugIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+      }
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-      <div className="relative w-full max-w-3xl bg-[#070b13] border border-cyan-500/40 rounded-xl shadow-[0_0_35px_rgba(6,182,212,0.25)] flex flex-col max-h-[85vh] overflow-hidden">
+      <div className="relative w-full max-w-3xl bg-[#070b13] border border-emerald-500/40 rounded-xl shadow-[0_0_35px_rgba(16,185,129,0.2)] flex flex-col max-h-[85vh] overflow-hidden">
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-slate-800 bg-[#0a1120]">
           <div className="flex items-center gap-3">
-            <TerminalIcon className="w-5 h-5 text-cyan-400" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-white font-mono">{asset.nome}</span>
-                <span className="text-xs font-mono text-cyan-400">({asset.ip})</span>
+            <TerminalIcon className="w-5 h-5 text-emerald-400" />
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-white font-mono">{asset.nome}</span>
+              <span className="text-xs font-mono text-cyan-400">({asset.ip || 'sem IP'})</span>
+              {isSuperuser ? (
                 <span className="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" /> Conectado
+                  <CheckCircle2 className="w-3 h-3" /> Root Conectado
                 </span>
-              </div>
+              ) : (
+                <span className="text-xs font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center gap-1">
+                  <ShieldAlert className="w-3 h-3" /> Acesso Restrito
+                </span>
+              )}
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex items-center justify-between px-6 py-2.5 bg-[#05080f] border-b border-slate-800/80 text-xs font-mono text-slate-400">
-          <div className="flex items-center gap-4">
-            <span>Latência: <strong className="text-cyan-300 tabular-nums">{pingStats.latencyMs} ms</strong></span>
-            <span>Portas Abertas: <strong className="text-slate-200">22, 443, 5432</strong></span>
-            <span>Terminal: <strong className="text-slate-200">SSH TTY-0</strong></span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => runQuickAction('ping')}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 transition-colors text-xs"
-            >
-              Testar Ping
-            </button>
-            <button
-              onClick={() => runQuickAction('ports')}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors text-xs"
-            >
-              Escanear Portas
-            </button>
-            <button
-              onClick={() => runQuickAction('cve-audit')}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 transition-colors text-xs"
-            >
-              Auditar CVEs
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 p-5 overflow-y-auto font-mono text-xs text-slate-200 space-y-1.5 bg-[#05080f] min-h-[300px]">
-          {logs.map((log, index) => {
-            const isCommand = log.startsWith('sec-operator');
-            const isAlert = log.includes('[SECURITY]') || log.includes('[FIREWALL') || log.includes('Crítico');
-            const isSuccess = log.includes('sucesso') || log.includes('Conectado');
-            return (
-              <div
-                key={index}
-                className={`${
-                  isCommand
-                    ? 'text-cyan-400 font-semibold'
-                    : isAlert
-                    ? 'text-rose-400'
-                    : isSuccess
-                    ? 'text-emerald-400'
-                    : 'text-slate-300'
-                }`}
+        {isSuperuser && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5 bg-[#05080f] border-b border-slate-800/80 text-xs font-mono text-slate-400">
+            <div className="flex items-center gap-4">
+              <span>
+                Latência ORM:{' '}
+                <strong className="text-cyan-300 tabular-nums">
+                  {pingStats.latencyMs !== null ? `${pingStats.latencyMs} ms` : '--'}
+                </strong>
+              </span>
+              <span>
+                Portas Ativas:{' '}
+                <strong className="text-slate-200">
+                  {pingStats.openPorts.length > 0 ? pingStats.openPorts.join(', ') : 'Nenhuma'}
+                </strong>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={() => runRealCommand(`ping ${asset.id}`)}
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 transition-colors text-xs cursor-pointer"
               >
-                {log}
-              </div>
-            );
-          })}
+                Ping Real
+              </button>
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={() => runRealCommand(`cve list ${asset.id}`)}
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 transition-colors text-xs cursor-pointer"
+              >
+                Listar CVEs
+              </button>
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={() => runRealCommand(`conn list ${asset.id}`)}
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors text-xs cursor-pointer"
+              >
+                Conexões
+              </button>
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={() => runRealCommand(`asset isolate ${asset.id}`)}
+                className="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900/70 text-rose-300 border border-rose-700/60 transition-colors text-xs cursor-pointer"
+              >
+                Isolar Nó
+              </button>
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={() => runRealCommand(`asset restore ${asset.id}`)}
+                className="px-2.5 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-700/60 transition-colors text-xs cursor-pointer"
+              >
+                Restaurar
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex-1 p-5 overflow-y-auto font-mono text-xs space-y-1 bg-[#05080f] min-h-[280px]">
+          {logs.map((log, index) => (
+            <div
+              key={index}
+              className={`whitespace-pre-wrap break-words ${
+                log.kind === 'cmd'
+                  ? 'text-cyan-400 font-semibold pt-2'
+                  : log.kind === 'error'
+                  ? 'text-rose-400'
+                  : log.kind === 'ok'
+                  ? 'text-emerald-400'
+                  : 'text-slate-300'
+              }`}
+            >
+              {log.text}
+            </div>
+          ))}
+          {isExecuting && (
+            <div className="text-amber-400 animate-pulse">[EXECUTANDO NO BACKEND DJANGO...]</div>
+          )}
           <div ref={terminalEndRef} />
         </div>
 
-        <form onSubmit={handleSendCommand} className="p-3 bg-[#0a1120] border-t border-slate-800 flex items-center gap-2">
-          <span className="font-mono text-xs text-cyan-400 pl-2">sec-operator@jester:~$</span>
-          <input
-            type="text"
-            value={command}
-            onChange={(e) => setCommand(e.target.value)}
-            placeholder="Digite comando (ex: help, ping, netstat, risk-eval, clear)..."
-            className="flex-1 bg-transparent border-0 text-slate-100 text-xs font-mono focus:outline-none placeholder-slate-600"
-          />
-          <button
-            type="submit"
-            className="p-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg transition-colors cursor-pointer"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </form>
+        {isSuperuser && (
+          <div className="relative bg-[#0a1120] border-t border-slate-800">
+            {suggestions.length > 0 && (
+              <div className="absolute bottom-full left-0 right-0 z-20 mx-3 mb-1.5 rounded-lg bg-[#0b1322]/98 border border-emerald-500/40 shadow-2xl overflow-hidden">
+                <ul className="max-h-40 overflow-y-auto divide-y divide-slate-800/60">
+                  {suggestions.map((sug, idx) => (
+                    <li
+                      key={`${sug.display}-${idx}`}
+                      onMouseEnter={() => setSelectedSugIdx(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applySuggestion(sug);
+                      }}
+                      className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-mono cursor-pointer ${
+                        idx === selectedSugIdx
+                          ? 'bg-emerald-950/70 text-emerald-300 font-semibold'
+                          : 'text-slate-300 hover:bg-slate-800/50'
+                      }`}
+                    >
+                      <span className="truncate">{sug.display}</span>
+                      <span className="text-[10px] text-slate-400 truncate max-w-[240px]">
+                        {sug.description}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                runRealCommand(command);
+              }}
+              className="p-3 flex items-center gap-2"
+            >
+              <span className="font-mono text-xs text-emerald-400 pl-2 shrink-0">
+                root@{asset.nome}:~$
+              </span>
+              <div className="relative flex-1 min-w-0">
+                {inlineGhost && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center font-mono text-xs whitespace-pre overflow-hidden"
+                  >
+                    <span className="invisible">{command}</span>
+                    <span className="text-slate-600">{inlineGhost}</span>
+                  </div>
+                )}
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={command}
+                  onChange={(e) => {
+                    setCommand(e.target.value);
+                    setHideSuggestions(false);
+                  }}
+                  onKeyDown={handleKeyDown}
+                  disabled={isExecuting}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Digite comando e aperte Tab para autocompletar..."
+                  className="relative w-full bg-transparent border-0 text-slate-100 text-xs font-mono focus:outline-none placeholder-slate-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isExecuting}
+                className="p-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg transition-colors cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        )}
       </div>
     </div>
   );

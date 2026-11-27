@@ -14,163 +14,111 @@ o uso da IA foi utilizado somento pra gerar o frontend e e marcar falhas ou seja
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Release-v4.0-ef4444?style=for-the-badge&labelColor=090e1a" alt="Release v4.0" />
   <img src="https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white&labelColor=090e1a" alt="Python 3.12+" />
   <img src="https://img.shields.io/badge/Django-6.1-092E20?style=for-the-badge&logo=django&logoColor=white&labelColor=090e1a" alt="Django 6.1" />
-  <img src="https://img.shields.io/badge/DRF-JWT_Auth-ef4444?style=for-the-badge&logo=jsonwebtokens&logoColor=white&labelColor=090e1a" alt="DRF + SimpleJWT" />
+  <img src="https://img.shields.io/badge/DRF-JWT_Blacklist-ef4444?style=for-the-badge&logo=jsonwebtokens&logoColor=white&labelColor=090e1a" alt="DRF + SimpleJWT Blacklist" />
   <img src="https://img.shields.io/badge/NumPy-Linear_Algebra-013243?style=for-the-badge&logo=numpy&logoColor=22d3ee&labelColor=090e1a" alt="NumPy" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=61DAFB&labelColor=090e1a" alt="React 19" />
+  <img src="https://img.shields.io/badge/React-19_+_React_Flow_13-61DAFB?style=for-the-badge&logo=react&logoColor=61DAFB&labelColor=090e1a" alt="React 19 + React Flow" />
   <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white&labelColor=090e1a" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-4.0-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=06B6D4&labelColor=090e1a" alt="Tailwind CSS 4" />
+  <img src="https://img.shields.io/badge/Pytest-43%2F43_Zero_Mocks-10b981?style=for-the-badge&logo=pytest&logoColor=white&labelColor=090e1a" alt="Pytest 43/43" />
   <img src="https://img.shields.io/badge/Docker-Nginx_+_Gunicorn-2496ED?style=for-the-badge&logo=docker&logoColor=white&labelColor=090e1a" alt="Docker" />
 </p>
 
 <p align="center">
-  <b>Plataforma Full-Stack de Cibersegurança para Inventário Polimórfico de Ativos de TI, Enriquecimento Automático de CVEs (NIST NVD v2.0) e Modelagem Matemática de Propagação Lateral de Risco em Grafos de Rede.</b>
+  <b>Plataforma Full-Stack de Cibersegurança para Inventário Polimórfico de Ativos de TI, Auto-Scan de CVEs (NIST NVD v2.0), Modelagem Matemática de Propagação Lateral de Risco em Grafos e Terminal Administrativo Root.</b><br/>
+  <sub>📖 Consulte também o <a href="./docs/GUIA_ESTUDOS_E_APRESENTACAO.md">Guia Completo de Arquitetura, Estudos e Apresentação</a></sub>
 </p>
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
-## 🛡️ Visão Geral — JESTER RISK
+## 🛡️ Visão Geral — JESTER RISK (v4.0)
 
-O **JESTER RISK** (*Jester Security Intelligence — Risk Propagation Model*) é uma plataforma web completa voltada a equipes de **SOC (Security Operations Center)**, Infraestrutura e Cibersegurança. O sistema unifica o gerenciamento de ativos computacionais com um **motor algébrico espectral** capaz de quantificar não apenas o risco isolado de uma máquina vulnerável, mas **como esse risco se propaga lateralmente pela topologia da rede corporativa**.
+O **JESTER RISK** (*Jester Security Intelligence — Risk Propagation Model*) é uma plataforma web full-stack voltada a equipes de **SOC (Security Operations Center)**, Infraestrutura e Cibersegurança. O sistema unifica o gerenciamento polimórfico de ativos computacionais com um **motor algébrico espectral** que quantifica tanto o risco intrínseco de cada máquina quanto o **risco propagado lateralmente pela topologia da rede corporativa**.
 
-Ao cadastrar servidores, bancos de dados, endpoints em nuvem, gateways, firewalls e estações de trabalho, o analista modela as conexões reais entre os ativos (portas, protocolos, direcionalidade e peso de contágio) e vincula vulnerabilidades consultadas em tempo real na base oficial do **NIST (National Vulnerability Database — API v2.0)**. A cada alteração na rede ou no estado de uma CVE, o backend recalcula instantaneamente o sistema linear $(I - A) \cdot x = b$, atualizando os índices de criticidade e o mapa topológico interativo.
+Ao cadastrar servidores, bancos de dados, endpoints em nuvem, gateways, firewalls e estações de trabalho, o operador modela conexões direcionais (`Outbound`, `Inbound`, `Bidirecional`), descobre vulnerabilidades via **Auto-Scan por Software/Versão** ou **Código CVE** na API oficial do **NIST NVD v2.0** e observa o recálculo instantâneo do sistema linear $(I - A) \cdot x = b$ em um grafo interativo de nível profissional construído com **`@xyflow/react` (React Flow v13)**.
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
-## ✨ Principais Funcionalidades
+## ✨ Principais Funcionalidades (v4.0)
 
-- **🔐 Autenticação Segura & Escopo por Responsável (JWT):**
-  - Login via **SimpleJWT** (`access` e `refresh` tokens) com interceptor Axios no frontend para renovação transparente de sessão sem desconexão em *reload* (`F5`).
-  - Vínculo direto de ativos ao usuário responsável (`User`), preparando a governança de superfície de ataque por analista/equipe.
-- **🏭 Inventário Polimórfico de Ativos (POO + Factory Pattern):**
-  - Especialização de ativos via herança multi-tabela no Django ORM (`Servidor`, `Database`, `CloudEndpoint`, `Gateway`, `Firewall`, `Workstation`), instanciados dinamicamente pela fábrica `Factory_equipamento`.
-  - Conversão automática de convenções `snake_case` (Python/Django) $\leftrightarrow$ `camelCase` (TypeScript/React) na camada REST.
-- **🧬 Gestão Híbrida de Vulnerabilidades (NIST NVD API v2.0):**
-  - Consulta automatizada pelo código CVE (ex.: `CVE-2021-44228`) extraindo descrição oficial, **CVSS v3.1 / v2.0 Base Score**, severidade e vetor de ataque (`NETWORK`, `ADJACENT`, `LOCAL`).
-  - **Fallback Resiliente:** Em ambientes isolados (sem internet), *timeout* da API externa ou CVEs internas/zero-day ainda não publicadas, o cadastro prossegue de forma 100% manual sem interromper a operação.
-- **🕸️ Topologia Interativa & Simulação de Movimento Lateral:**
-  - Grafo interativo em SVG com *zoom*, *pan*, inspeção de nós, criação de enlaces direcionados (`Outbound`, `Inbound`, `Bidirecional`) e bloqueio rápido de arestas críticas (`Ativa` / `Monitorada` / `Bloqueada`).
-  - **Modo Simulação de Contágio:** Visualiza rotas de propagação lateral e impacto em cascata a partir de ativos comprometidos, além de diagnóstico rápido via *Ping Terminal* simulado.
-- **📊 Telemetria Espectral no Dashboard SOC:**
-  - Cálculo em tempo real do **Raio Espectral ($\lambda_{\max}$)**, **Densidade da Matriz de Adjacência ($\rho$)**, **Mapa de Calor ($A_{ij}$)** dos vetores de contágio e distribuição global de severidade de CVEs.
+- **🔐 Autenticação Segura, Cadastro, Logout Real & RBAC (JWT + Token Blacklist):**
+  - Cadastro de contas (`POST /api/auth/register/`) com validação de força de senha, hash seguro **PBKDF2-SHA256** (`User.objects.create_user`), auto-login JWT e zero exposição de senhas ou hashes na API.
+  - **Logout Real (`POST /api/auth/logout/`):** revogação criptográfica permanente do `refresh` token via `rest_framework_simplejwt.token_blacklist`, com rotação automática de tokens (`ROTATE_REFRESH_TOKENS=True`).
+  - **Multi-Tenancy & RBAC:** analistas comuns visualizam e operam **apenas** os ativos sob sua responsabilidade, enquanto **Superusuários Administradores** possuem visão global e acesso exclusivo ao **Terminal Administrativo Root**.
+- **🖥️ Terminal Administrativo Root com Autocompletar Inteligente (`Tab`):**
+  - Disponível em `/terminal` e no modal contextual de cada ativo **exclusivamente para Superusuários** (`IsSuperUser` — `403 Forbidden` para analistas comuns).
+  - Parser seguro com `shlex.split` (zero `eval`/`subprocess`/RCE) com **sugestões em tempo real por sequência de letras**, texto fantasma estilo *Fish Shell*, autocompletar dinâmico de nomes reais de ativos/CVEs com **`Tab`** e atalhos em 1 clique.
+  - Executa mutações reais no banco e no motor espectral: criar contas comuns/admin (`users create ... --admin`), corrigir/reabrir CVEs (`cve patch` / `cve reopen`), disparar Auto-Scan NIST (`cve scan`), colocar ativos em **quarentena real** (`asset isolate` / `asset restore`) e recalcular $(I - A) \cdot x = b$.
+- **🕸️ Topologia Interativa com `@xyflow/react` v13 (React Flow):**
+  - Canvas profissional com **Pan**, **Scroll Zoom**, **MiniMap**, **arraste individual de nós**, **Tela Cheia (`Esc` fecha)** e **busca com voo suave de câmera**.
+  - **Leitura imediata "De onde vem → Para onde vai":** cards HTML/Tailwind nítidos diferenciando 🔴 **ORIGEM (CVE ativa)**, 🟠 **CONTÁGIO PROPAGADO** (ativo sem CVE própria contaminado pela rede) e 🔵 **SEGURO**, conectados por setas animadas direcionais (`→`, `←`, `↔`).
+  - **Duplo Auto-Layout Matemático:** inicia em **Clusters por Sub-rede (BFS + Fruchterman–Reingold)** com alternância em 1 clique para **Camadas Arquiteturais (Sugiyama)**.
+- **🧬 Gestão Híbrida & Auto-Scan de Vulnerabilidades (NIST NVD v2.0):**
+  - **Auto-Scan por Software/SO + Versão (`POST /api/equipamentos/<id>/scan-cves/`):** consulta `?keywordSearch=` no NIST NVD v2.0, filtra métricas CVSS válidas (v3.1/v3.0/v2.0) e vincula as top CVEs críticas.
+  - **Busca por Código CVE & Cadastro Manual:** alternativas resilientes para demonstrações controladas, *rate limit* (`429`) ou ambientes *air-gapped*.
+- **📊 Telemetria Espectral & Matriz de Calor Adaptativa:**
+  - Cálculo em tempo real do **Raio Espectral ($\lambda_{\max}$)**, **Densidade ($\rho$)** e **Matriz de Calor $A_{ij}$** com expansão automática, submatriz de ativos conectados vs matriz completa ($50 \times 50$) e cabeçalhos *sticky*.
+
+<img src="./docs/assets/divider.svg" alt="" width="100%" />
+
+## 🔒 Blindagem & Segurança Contra Usuários Não Confiáveis
+
+| Camada de Defesa | Proteção Implementada |
+| :--- | :--- |
+| **Anti-IDOR Horizontal (S5_10)** | `EquipamentoDetalheAPI`, `AdicionarConexaoAPI` e `RemoverConexaoAPI` validam posse estrita (`obter_equipamentos_do_usuario` + `Q(origem=ativo) \| Q(destino=ativo)`), impedindo edição, exclusão ou ligação com recursos de terceiros (`404`). |
+| **Anti-Envenenamento de CVEs** | Analistas comuns usam `get_or_create` no modo manual e recebem `403` em `POST /api/vulnerabilidades/` — impedindo adulteração de score/status de CVEs globais compartilhadas (ex.: Log4Shell). |
+| **Anti-Mass-Assignment** | `risco_proprio`, `risco_final`, `peso_propagacao`, `vulnerabilidades` e `conexoes` marcados como `read_only_fields` no `EquipamentoSerializers`. |
+| **Sanitização Estrita de Inputs** | Rejeição com `HTTP 400` para `NaN`/`Infinity`, pesos fora de `[0, 1]`, portas fora de `[1, 65535]`, CVSS fora de `[0, 10]`, códigos CVE malformados e auto-conexões. |
+| **Proteção Contra Força Bruta & DoS** | Rate Limiting DRF (`AnonRateThrottle`, `UserRateThrottle`, `ScopedRateThrottle` em cadastro/scan) + limite de payload de `2 MB` no Django e Nginx. |
+| **Hardening de Runtime & Proxy (S5_15)** | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG` e `SQLITE_DB_PATH` via variáveis de ambiente (chave aleatória `secrets.token_urlsafe(50)` no volume Docker), `server_tokens off`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` e `.dockerignore` isolando artefatos sensíveis. |
+| **Zero RCE no Terminal Root** | Permissão `IsSuperUser` no servidor (`403` para comuns) + parser `shlex.split` whitelisted exclusivamente via Django ORM (zero `os.system`/`subprocess`/`eval`). |
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
 ## 🧩 Orientação a Objetos & Polimorfismo
 
-A criticidade estrutural de cada ativo não depende de uma *string* estática: o sistema utiliza **Herança Multi-Tabela** e **Polimorfismo** em `inventario/models.py`. Cada subclasse sobrescreve o método `fator_exposicao()`, calibrando matematicamente o peso intrínseco do nó de acordo com seu papel arquitetural na infraestrutura:
+Em `inventario/models.py`, o sistema utiliza **Herança Multi-Tabela**, **Polimorfismo** (`fator_exposicao()`) e **Factory Pattern** (`Factory_equipamento`):
 
-```mermaid
-classDiagram
-    direction TB
-    class Equipamento {
-        +UUID id
-        +String hostname
-        +GenericIPAddress ip
-        +String mac
-        +String sistema_operacional
-        +String status
-        +Float risco_intrinseco
-        +Float risco_calculado
-        +User responsavel
-        +fator_exposicao() float
-    }
-
-    class Servidor {
-        +fator_exposicao() 1.5
-    }
-    class Database {
-        +fator_exposicao() 1.5
-    }
-    class CloudEndpoint {
-        +fator_exposicao() 1.5
-    }
-    class Gateway {
-        +fator_exposicao() 1.0
-    }
-    class Firewall {
-        +fator_exposicao() 0.5
-    }
-    class Workstation {
-        +fator_exposicao() 0.5
-    }
-
-    class Factory_equipamento {
-        <<Factory>>
-        +create(dados) Equipamento
-    }
-
-    Equipamento <|-- Servidor
-    Equipamento <|-- Database
-    Equipamento <|-- CloudEndpoint
-    Equipamento <|-- Gateway
-    Equipamento <|-- Firewall
-    Equipamento <|-- Workstation
-    Factory_equipamento ..> Equipamento : instancia subclasse
-```
-
-| Classe Especializada | Tipo na Interface | `fator_exposicao()` | Papel Arquitetural na Superfície de Ataque |
+| Classe Especializada | Tipo na Interface | `fator_exposicao()` | Papel Arquitetural |
 | :--- | :--- | :---: | :--- |
-| `Servidor` | `Internal Server` | **`1.5x`** | Hospeda serviços críticos de aplicação; alto impacto em caso de comprometimento. |
-| `Database` | `Database` | **`1.5x`** | Repositório central de dados sensíveis; alvo primário de exfiltração e *ransomware*. |
+| `Servidor` | `Internal Server` | **`1.5x`** | Serviços críticos de aplicação; alto impacto em caso de comprometimento. |
+| `Database` | `Database` | **`1.5x`** | Repositório central de dados sensíveis; alvo primário de exfiltração. |
 | `CloudEndpoint` | `Cloud Endpoint` | **`1.5x`** | Superfície exposta ou integrada a provedores externos e APIs em nuvem. |
-| `Gateway` | `Gateway` | **`1.0x`** | Nó de roteamento e transição entre sub-redes internas e externas. |
+| `Gateway` | `Gateway` | **`1.0x`** | Roteamento e transição entre sub-redes internas e externas. |
 | `Firewall` | `Firewall` | **`0.5x`** | Ativo endurecido (*hardened*) dedicado à filtragem e contenção de perímetro. |
-| `Workstation` | `Workstation` | **`0.5x`** | Estação de usuário final com escopo local reduzido frente a servidores centrais. |
+| `Workstation` | `Workstation` | **`0.5x`** | Estação de usuário final com escopo local reduzido. |
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
 ## 📐 Motor Matemático de Propagação Espectral
 
-Implementado em `inventario/motor_matematico.py` com **NumPy**, o motor modela a infraestrutura de TI como um grafo direcionado ponderado $G = (V, E)$, onde $|V| = n$ ativos.
-
-### 1. Vetor de Risco Intrínseco ($b \in \mathbb{R}^n$)
-Para cada ativo $i \in \{1, \dots, n\}$, soma-se a pontuação CVSS de todas as vulnerabilidades **ativas** (não mitigadas) multiplicada pelo fator polimórfico de exposição da sua subclasse $f_{\text{exp}}(i)$:
+Implementado em `inventario/motor_matematico.py` com **NumPy**, modelando a rede como um grafo direcionado ponderado $G = (V, E)$:
 
 $$
-b_i = \left( \sum_{v \in \text{CVEs}(i)} \text{CVSS}_v \right) \cdot f_{\text{exp}}(i)
+b_i = \left( \sum_{v \in \text{CVEs ativas}(i)} \text{CVSS}_v \right) \cdot f_{\text{exp}}(i), \qquad x = b + A x \implies (I - A) \cdot x = b
 $$
-
-### 2. Matriz de Adjacência e Propagação ($A \in \mathbb{R}^{n \times n}$)
-Cada conexão ativa (`status != "Bloqueada"`) entre dois ativos possui um peso de propagação $w \in [0, 1]$:
-- **`Outbound`** ($i \to j$): $A_{ij} = w$
-- **`Inbound`** ($j \to i$): $A_{ji} = w$
-- **`Bidirecional`** ($i \leftrightarrow j$): $A_{ij} = A_{ji} = w$
-
-### 3. Resolução do Risco Propagado ($x \in \mathbb{R}^n$)
-O risco efetivo $x_i$ de um ativo incorpora tanto suas falhas locais ($b_i$) quanto o risco herdado recursivamente dos seus vizinhos na rede ($A \cdot x$), formando a série de Neumann convergida no sistema linear:
-
-$$
-x = b + A x \implies (I - A) \cdot x = b
-$$
-
-O backend resolve o sistema exato via decomposição LU em `numpy.linalg.solve(np.eye(n) - A, b)`. Caso a topologia gere uma matriz singular ($\det(I - A) = 0$), o motor aciona automaticamente um *fallback* seguro preservando o vetor intrínseco $b$.
-
-### 4. Métricas Espectrais de Governança ($\lambda_{\max}$ e $\rho$)
-Para avaliar a resiliência estrutural da rede como um todo, o endpoint `/api/metrics/` extrai os autovalores de $A$:
 
 $$
 \lambda_{\max}(A) = \max_{1 \le k \le n} |\lambda_k|, \qquad \rho(A) = \frac{\text{nnz}(A)}{n^2}
 $$
 
-> [!IMPORTANT]
-> Quando $\lambda_{\max}(A) < 1$, a propagação de risco na rede converge matematicamente de forma estável. Valores próximos ou superiores a $1$ alertam o SOC sobre ciclos densos de movimento lateral que exigem segmentação imediata (bloqueio de arestas ou *firewalls* internos).
+- **Garantia Transacional de Invertibilidade:** Se uma nova conexão ou edição gerar matriz singular ($\det(I - A) \approx 0$), o motor retorna `None`, a view executa **rollback atômico** (`transaction.set_rollback(True)`) e devolve `HTTP 400 Bad Request` com `{"erro": "Matriz de dependências não invertível"}`, preservando a integridade do grafo.
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
 ## 🏗️ Arquitetura Full-Stack & Containers
 
-Em produção (incluindo implantação remota via SSH), toda a comunicação externa ocorre pela porta do **Nginx**, que serve o *bundle* otimizado do React e atua como **Reverse Proxy** para o **Gunicorn/Django** através da rede interna do Docker, eliminando bloqueios de firewall em portas secundárias e problemas de CORS:
-
 ```mermaid
 flowchart LR
-    User(["Analista SOC (Browser)"]) -->|"HTTP :3000"| Nginx["Nginx Alpine (:80)<br/>SPA + Reverse Proxy"]
-    Nginx -->|"Arquivos Estáticos"| React["React 19 + Vite + Tailwind 4"]
-    Nginx -->|"/api/* -> :2215"| Gunicorn["Gunicorn + Django 6.1<br/>DRF + SimpleJWT"]
+    User(["Analista SOC / Superuser (Browser)"]) -->|"HTTP :2215"| Nginx["Nginx Alpine (:80)<br/>Hardened Headers + Reverse Proxy"]
+    Nginx -->|"Static Bundle"| React["React 19 + React Flow 13<br/>TypeScript + Tailwind 4"]
+    Nginx -->|"/api/* -> :2215"| Gunicorn["Gunicorn (>=23) + Django 6.1<br/>DRF + SimpleJWT Blacklist"]
     Gunicorn --> Engine["Motor Matemático<br/>NumPy (I - A)x = b"]
-    Gunicorn --> DB[("SQLite 3<br/>db.sqlite3")]
-    Gunicorn -->|"HTTPS REST (timeout 5s)"| NVD["NIST NVD API v2.0<br/>Base Oficial CVSS"]
+    Gunicorn --> Term["AdminTerminalEngine<br/>(Exclusivo Superuser)"]
+    Gunicorn --> DB[("SQLite 3 Persistente<br/>Volume trab02_2026_2_12621CBS215_sqlite")]
+    Gunicorn -->|"HTTPS REST"| NVD["NIST NVD API v2.0<br/>CVE Lookup + Auto-Scan"]
 ```
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
@@ -179,120 +127,117 @@ flowchart LR
 
 ```text
 📁 Inventario-Ativos-TI/
-├── 📄 docker-compose.yml          # Orquestração Full-Stack (Backend Gunicorn + Frontend Nginx)
-├── 📄 Dockerfile                  # Imagem Python 3.12-slim para a API Django
-├── 📄 entrypoint.sh               # Migrações automáticas, seed de superusuário e boot do Gunicorn
-├── 📄 manage.py                   # Utilitário administrativo do Django
-├── 📄 requirements.txt            # Dependências Python (Django, DRF, SimpleJWT, NumPy, Gunicorn...)
+├── 📄 .dockerignore                     # Impede envio de .git, venv e bancos locais ao build Docker
+├── 📄 .env.example                      # Modelo documentado de variáveis de ambiente (Hardening S5_15)
+├── 📄 Dockerfile                        # Imagem Python 3.12-slim + Gunicorn (>=23) na porta interna 2215
+├── 📄 docker-compose.yml                # Orquestração trab02_2026_2_12621CBS215 + volume SQLite persistente
+├── 📄 entrypoint.sh                     # Chave criptográfica persistente, migrações e seed idempotente ('igor')
+├── 📄 manage.py                         # CLI administrativo Django
+├── 📄 pytest.ini & conftest.py          # Configuração e relatório amigável multiplataforma do Pytest
+├── 📄 testar_projeto.py                 # Executor 1-comando da suíte de testes (Windows & Linux)
+├── 📄 consolidar.py                     # Utilitário para consolidar código-fonte para revisão/estudos
+├── 📄 requirements.txt                  # Dependências Python auditadas (pip-audit 0 vulnerabilidades)
 │
-├── 📁 docs/assets/                # Banners e divisores vetoriais animados (SVG SMIL)
+├── 📁 .github/workflows/
+│   └── 📄 ci.yml                        # CI automático: Pytest (43 testes) + pip-audit + tsc + Vite build
 │
-├── 📁 projeto_inventario/         # Configurações globais do projeto Django
-│   ├── 📄 settings.py             # CORS, DRF CamelCase, SimpleJWT e variáveis de ambiente
-│   └── 📄 urls.py                 # Roteamento raiz (/admin, /api/token/, /api/...)
+├── 📁 docs/
+│   ├── 📄 GUIA_ESTUDOS_E_APRESENTACAO.md # Mapeamento completo do projeto, exemplos matemáticos e roteiro
+│   └── 📁 assets/                       # Banners e divisores vetoriais SVG
 │
-├── 📁 inventario/                 # Core do Backend (Domínio, IA Matemática e API REST)
-│   ├── 📄 models.py               # Herança polimórfica de Equipamento, Factory, Vulnerabilidade e ConexaoRede
-│   ├── 📄 motor_matematico.py     # Cálculo vetorial (I - A)x = b com NumPy
-│   ├── 📄 cve_service.py          # Cliente HTTP para a API NIST NVD v2.0 com tratamento de falhas
-│   ├── 📄 serializers.py          # Serializers DRF, ResponsavelField e mapeamento topológico
-│   ├── 📄 views.py                # Endpoints REST de ativos, CVEs, conexões, ping e métricas espectrais
-│   └── 📄 urls.py                 # Rotas específicas do domínio de inventário
+├── 📁 projeto_inventario/               # Configurações globais Django (env vars, JWT Blacklist, Throttling)
+├── 📁 inventario/                       # Core Backend
+│   ├── 📄 models.py                     # Herança polimórfica, Factory_equipamento, Vulnerabilidade, ConexaoRede
+│   ├── 📄 motor_matematico.py           # Solver (I - A)x = b com detecção de singularidade (NumPy)
+│   ├── 📄 cve_service.py                # Cliente NIST NVD v2.0 (Lookup CVE, Auto-Scan SO/Versão e Manual)
+│   ├── 📄 terminal_engine.py            # Motor whitelisted do Terminal Administrativo Root (shlex + ORM)
+│   ├── 📄 permissions.py                # Permissão estrita IsSuperUser
+│   ├── 📄 serializers.py                # RegisterSerializer (PBKDF2), Anti-Mass-Assignment, Espelhamento
+│   ├── 📄 views.py & urls.py            # APIs REST Auth, Terminal Root, Inventário, Auto-Scan e Métricas
+│   └── 📄 tests.py                      # 43 testes automatizados em 10 módulos (100% Zero Mocks)
 │
-└── 📁 frontend/                   # Aplicação SPA (React 19 + TypeScript + Tailwind CSS 4)
-    ├── 📄 Dockerfile              # Build multi-stage (Node 20 Alpine -> Nginx Alpine)
-    ├── 📄 nginx.conf              # Roteamento SPA + Reverse Proxy /api/ -> http://backend:2215/api/
+└── 📁 frontend/                         # SPA React 19 + TypeScript + Tailwind CSS 4 + React Flow 13
+    ├── 📄 Dockerfile & .dockerignore    # Build multi-stage (Node 20 Alpine -> Nginx Alpine)
+    ├── 📄 nginx.conf                    # Reverse Proxy /api/ -> backend:2215 + Headers de Segurança
     └── 📁 src/
-        ├── 📁 api/                # Cliente Axios com injeção JWT e fila de refresh automático (401)
-        ├── 📁 components/         # Grafo SVG interativo (TopologyGraph), Modais, Sidebar, JesterLogo
-        ├── 📁 pages/              # Login, Dashboard Espectral, Lista/Detalhes de Ativos, Topologia
-        └── 📁 types/              # Contratos TypeScript sincronizados com os Serializers do backend
+        ├── 📁 services/api.ts           # Cliente Axios com JWT + fila de refresh rotacionado
+        ├── 📁 types/index.ts            # Contratos TypeScript sincronizados com o backend
+        ├── 📁 utils/terminalCommands.ts # Catálogo e motor de autocompletar dinâmico [Tab]
+        └── 📁 components/               # NetworkTopologyGraph (React Flow), AdminTerminalView, Dashboard...
 ```
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
-## 🔌 Principais Endpoints da API REST
+## 🔌 Endpoints da API REST
 
-Todos os endpoints (exceto obtenção/renovação de token) exigem cabeçalho `Authorization: Bearer <access_token>`.
-
-| Método | Endpoint | Descrição |
-| :---: | :--- | :--- |
-| `POST` | `/api/token/` | Autentica credenciais e retorna o par de tokens JWT (`access` e `refresh`). |
-| `POST` | `/api/token/refresh/` | Renova o `access` token expirado a partir de um `refresh` token válido. |
-| `GET` | `/api/metrics/` | Retorna raio espectral ($\lambda_{\max}$), densidade ($\rho$), matriz de calor $A_{ij}$ e contadores CVSS. |
-| `GET` `POST` | `/api/equipamentos/` | Lista os ativos sob responsabilidade do usuário ou instancia um novo ativo via `Factory_equipamento`. |
-| `GET` `PATCH` `DELETE` | `/api/equipamentos/<uuid>/` | Consulta detalhes completos, atualiza atributos ou remove um ativo recalculando a rede. |
-| `POST` | `/api/equipamentos/<uuid>/cves/` | Vincula uma CVE consultando automaticamente a NIST NVD API v2.0 (com *fallback* manual) e recalcula $(I - A)x = b$. |
-| `DELETE` | `/api/equipamentos/<uuid>/cves/<cve_code>/` | Remove uma vulnerabilidade do ativo e recalcula o risco propagado da malha. |
-| `POST` | `/api/equipamentos/<uuid>/connections/` | Cria um enlace de rede (`Outbound`, `Inbound` ou `Bidirecional`) com peso de propagação. |
-| `PATCH` `DELETE` | `/api/equipamentos/<uuid>/connections/<id>/` | Altera o status da conexão (ex.: isolar/bloquear rota lateral) ou exclui a aresta. |
-| `POST` | `/api/equipamentos/<uuid>/ping/` | Executa diagnóstico de conectividade, latência e portas abertas a partir das conexões ativas. |
+| Método | Endpoint | Acesso | Descrição |
+| :---: | :--- | :---: | :--- |
+| `POST` | `/api/auth/register/` | Público | Cadastra nova conta com hash PBKDF2-SHA256 e retorna tokens JWT. |
+| `POST` | `/api/token/` | Público | Autentica credenciais e emite `access` + `refresh` JWT. |
+| `POST` | `/api/token/refresh/` | Público | Renova `access` e rotaciona `refresh` token com segurança. |
+| `GET` | `/api/auth/me/` | Autenticado | Retorna perfil autoritativo (`username`, `email`, `isSuperuser`). |
+| `POST` | `/api/auth/logout/` | Autenticado | Revoga criptograficamente o `refresh` token na *blacklist*. |
+| `POST` | `/api/admin/terminal/` | **Superuser** | Executa comandos administrativos reais (`403` para analistas comuns). |
+| `GET` | `/api/metrics/` | Autenticado | Raio espectral ($\lambda_{\max}$), densidade ($\rho$), matriz $A_{ij}$ e contadores. |
+| `GET` `POST` | `/api/equipamentos/` | Autenticado | Lista ativos no escopo do usuário e instancia novos via Factory. |
+| `GET` `PATCH` `DELETE` | `/api/equipamentos/<id>/` | Autenticado | Consulta, atualiza ou remove um ativo recalculando a rede. |
+| `POST` | `/api/equipamentos/<id>/cves/` | Autenticado | Vincula CVE via NIST NVD v2.0 ou cadastro manual validado. |
+| `POST` | `/api/equipamentos/<id>/scan-cves/` | Autenticado | **Auto-Scan NIST:** busca e vincula CVEs críticas pelo SO/versão. |
+| `DELETE` | `/api/equipamentos/<id>/cves/<code/>` | Autenticado | Desvincula CVE e recalcula o risco propagado. |
+| `POST` | `/api/equipamentos/<id>/connections/` | Autenticado | Cria enlace direcional (anti-IDOR + rollback em matriz singular). |
+| `PATCH` `DELETE` | `/api/equipamentos/<id>/connections/<cid>/` | Autenticado | Edita/bloqueia ou remove conexão validando posse do ativo. |
+| `POST` | `/api/equipamentos/<id>/ping/` | Autenticado | Latência ORM real e portas ativas das conexões do equipamento. |
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
-## 🚀 Como Executar o Projeto
+## 🚀 Como Executar (Windows, Linux / Fedora & Docker)
 
-### Opção 1 — Com Docker Compose (Recomendado)
-
-Ideal para rodar todo o ecossistema com um único comando, tanto localmente quanto em servidores remotos via SSH.
+### Opção 1 — Docker Compose (Recomendado — 1 Comando)
 
 ```bash
 # 1. Clone o repositório
 git clone https://github.com/SmokyyeSZ/Inventario-Ativos-TI.git
 cd Inventario-Ativos-TI
 
-# 2. Construa as imagens e suba os containers em background
+# 2. Construa as imagens e suba os containers em segundo plano
 docker compose up -d --build
 ```
 
-- **Interface Web (Frontend + Proxy API):** acesse `http://localhost:3000`
-- **Credenciais iniciais geradas automaticamente pelo `entrypoint.sh`:**
-  - **Usuário:** `igor`
-  - **Senha:** `senha123`
-- Para criar um novo usuário administrador personalizado dentro do container:
+- **Interface Web (Frontend + Proxy API):** acesse **`http://localhost:2215`**
+- **Persistência de Dados (`trab02_2026_2_12621CBS215`):** o SQLite (`/usr/src/app/data/db.sqlite3`) e a chave criptográfica ficam salvos no volume `trab02_2026_2_12621CBS215_sqlite`, sobrevivendo a reinícios e reconstruções.
+- **Credenciais iniciais de Superusuário (`entrypoint.sh`):** usuário **`igor`** | senha **`senha123`**.
+- **Rodar os 43 testes automatizados dentro do container Linux:**
   ```bash
-  docker compose exec backend python manage.py createsuperuser
+  docker compose exec backend pytest
   ```
 
 ---
 
-### Opção 2 — Execução Local (Ambiente de Desenvolvimento)
-
-#### 1. Backend (Django + NumPy)
+### Opção 2 — Execução Local (Desenvolvimento)
 
 ```bash
-# Na raiz do repositório, crie e ative o ambiente virtual
+# Backend (Windows / Linux)
 python -m venv venv
-
-# Windows (PowerShell)
-.\venv\Scripts\Activate.ps1
-# Linux / macOS
-source venv/bin/activate
-
-# Instale as dependências e aplique as migrações
+# Windows: .\venv\Scripts\Activate.ps1   |   Linux/Fedora: source venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
-
-# Crie seu usuário de acesso e inicie o servidor na porta 8000
 python manage.py createsuperuser
 python manage.py runserver
+
+# Testes automatizados (43 testes — 100% Zero Mocks)
+python testar_projeto.py
 ```
 
-#### 2. Frontend (React + Vite)
-
-Em um segundo terminal:
-
+Em um segundo terminal para o Frontend:
 ```bash
 cd frontend
-npm install
+npm install --legacy-peer-deps
 npm run dev
 ```
-
-Acesse o endereço exibido pelo Vite (por padrão `http://localhost:5173`), que se conectará automaticamente ao backend local em `http://localhost:8000/api/`.
 
 <img src="./docs/assets/divider.svg" alt="" width="100%" />
 
 <p align="center">
-  Desenvolvido para estudos avançados de <b>Programação Orientada a Objetos, Arquitetura Full-Stack e Cibersegurança Quantitativa</b>.<br/>
-  <sub>JESTER RISK · Security Intelligence &amp; Spectral Risk Propagation</sub>
+  Desenvolvido para estudos avançados de <b>Programação Orientada a Objetos, Arquitetura Full-Stack, Segurança de Aplicações e Cibersegurança Quantitativa</b>.<br/>
+  <sub>JESTER RISK v4.0 · Security Intelligence &amp; Spectral Risk Propagation</sub>
 </p>

@@ -1,5 +1,27 @@
 export type SeverityLevel = 'Critical' | 'High' | 'Medium' | 'Low';
 
+export interface AuthUser {
+  id: number;
+  username: string;
+  email: string;
+  isSuperuser: boolean;
+  isStaff: boolean;
+  dateJoined?: string;
+}
+
+export interface TerminalExecutionResponse {
+  ok: boolean;
+  output: string[];
+  mutated: boolean;
+}
+
+export interface CveScanResponse {
+  query: string;
+  linkedCount: number;
+  linkedCodes: string[];
+  asset: Asset;
+}
+
 export interface CveItem {
   id: string;
   cvss: number;
@@ -7,7 +29,7 @@ export interface CveItem {
   descricao: string;
   vetorAtaque: string;
   dataDescoberta: string;
-  status: 'Ativo' | 'Mitigando' | 'Corrigido';
+  status: 'Ativo' | 'Ativa' | 'Mitigando' | 'Corrigido';
 }
 
 export interface NetworkConnection {
@@ -58,4 +80,4 @@ export interface RiskPropagationMetrics {
   };
 }
 
-export type ActiveTab = 'dashboard' | 'inventory' | 'details' | 'topology';
+export type ActiveTab = 'dashboard' | 'inventory' | 'details' | 'topology' | 'terminal';

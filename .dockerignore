@@ -1,0 +1,16 @@
+.git
+.gitignore
+.vscode
+.pytest_cache
+__pycache__
+*.pyc
+venv
+.venv
+frontend/node_modules
+frontend/dist
+db.sqlite3
+db.sqlite3.bak*
+*.bak*
+.env
+frontend/.env
+contexto_projeto.txt

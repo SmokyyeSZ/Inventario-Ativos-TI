@@ -130,7 +130,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Linha Principal: Topologia de Rede + Painel Lateral Adaptativo */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className={isMatrixExpanded ? 'lg:col-span-8 min-h-[480px]' : 'lg:col-span-7 min-h-[480px]'}>
+        <div className={isMatrixExpanded ? 'lg:col-span-8 min-h-[580px]' : 'lg:col-span-7 min-h-[580px]'}>
           <NetworkTopologyGraph
             assets={assets}
             onSelectAsset={onSelectAsset}

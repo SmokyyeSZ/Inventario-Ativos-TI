@@ -5,28 +5,33 @@ import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-
 import {
   ActiveTab,
   Asset,
+  AuthUser,
   CveItem,
   NetworkConnection,
-  RiskPropagationMetrics
+  RiskPropagationMetrics,
 } from './types';
 import {
   initialMetrics,
+  fetchCurrentUser,
+  logoutOnServer,
   fetchDashboardMetrics,
   fetchAssets,
   createAssetOnServer,
   updateAssetOnServer,
   deleteAssetOnServer,
   linkCveToAssetOnServer,
+  scanCvesForAssetOnServer,
   unlinkCveOnServer,
   addConnectionOnServer,
   updateConnectionOnServer,
   deleteConnectionOnServer,
-  updateApiBaseUrl
+  updateApiBaseUrl,
 } from './services/api';
 import { Navbar } from './components/Navbar';
 import { DashboardView } from './components/DashboardView';
 import { AssetInventoryTable } from './components/AssetInventoryTable';
 import { EquipmentDetails } from './components/EquipmentDetails';
+import { AdminTerminalView } from './components/AdminTerminalView';
 import { EditAssetModal } from './components/EditAssetModal';
 import { LinkCveModal } from './components/LinkCveModal';
 import { ConnectTerminalModal } from './components/ConnectTerminalModal';
@@ -36,15 +41,17 @@ import { ApiConfigModal } from './components/ApiConfigModal';
 export const App: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const isLoginPage = location.pathname === '/login';
+  const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
 
   const getTabFromPath = (pathname: string): ActiveTab => {
     if (pathname === '/inventario') return 'inventory';
     if (pathname === '/equipamentos') return 'details';
+    if (pathname === '/terminal') return 'terminal';
     return 'dashboard';
   };
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => getTabFromPath(location.pathname));
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [metrics, setMetrics] = useState<RiskPropagationMetrics>(initialMetrics);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
@@ -61,6 +68,8 @@ export const App: React.FC = () => {
   const [isAddAssetModalOpen, setIsAddAssetModalOpen] = useState(false);
   const [isApiConfigModalOpen, setIsApiConfigModalOpen] = useState(false);
 
+  const isSuperuser = Boolean(currentUser?.isSuperuser);
+
   useEffect(() => {
     setActiveTab(getTabFromPath(location.pathname));
   }, [location.pathname]);
@@ -69,10 +78,21 @@ export const App: React.FC = () => {
     loadData();
   }, []);
 
+  const clearSessionState = () => {
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    setCurrentUser(null);
+    setAssets([]);
+    setSelectedAsset(null);
+    setMetrics(initialMetrics);
+    setIsConnectModalOpen(false);
+    setErrorMessage('');
+  };
+
   const loadData = async (keepSelectedId?: string) => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
-      if (location.pathname !== '/login') {
+      if (location.pathname !== '/login' && location.pathname !== '/register') {
         navigate('/login', { replace: true });
       }
       return;
@@ -81,10 +101,12 @@ export const App: React.FC = () => {
     setIsRefreshing(true);
     setErrorMessage('');
     try {
-      const [fetchedMetrics, fetchedAssets] = await Promise.all([
+      const [fetchedUser, fetchedMetrics, fetchedAssets] = await Promise.all([
+        fetchCurrentUser(),
         fetchDashboardMetrics(),
         fetchAssets(),
       ]);
+      setCurrentUser(fetchedUser);
       setMetrics(fetchedMetrics);
       setAssets(fetchedAssets);
       if (fetchedAssets.length > 0) {
@@ -96,15 +118,27 @@ export const App: React.FC = () => {
       }
     } catch (err) {
       if (!localStorage.getItem('accessToken') || (axios.isAxiosError(err) && err.response?.status === 401)) {
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('refreshToken');
-        setErrorMessage('');
+        clearSessionState();
         navigate('/login', { replace: true });
       } else {
         setErrorMessage('Não foi possível sincronizar os dados com o servidor Django.');
       }
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    const refreshToken = localStorage.getItem('refreshToken');
+    try {
+      if (refreshToken) {
+        await logoutOnServer(refreshToken);
+      }
+    } catch {
+      // Mesmo se o token já estiver expirado, limpamos a sessão local com segurança
+    } finally {
+      clearSessionState();
+      navigate('/login', { replace: true });
     }
   };
 
@@ -130,6 +164,15 @@ export const App: React.FC = () => {
     if (!selectedAsset) return;
     await linkCveToAssetOnServer(selectedAsset.id, cve);
     await loadData(selectedAsset.id);
+  };
+
+  const handleScanCves = async (query: string, limit: number) => {
+    if (!selectedAsset) {
+      throw new Error('Nenhum ativo selecionado para o Auto-Scan.');
+    }
+    const result = await scanCvesForAssetOnServer(selectedAsset.id, query, limit);
+    await loadData(selectedAsset.id);
+    return result;
   };
 
   const handleUnlinkCve = async (cveId: string) => {
@@ -165,32 +208,35 @@ export const App: React.FC = () => {
     if (tab === 'dashboard') {
       setActiveTab('dashboard');
       navigate('/dashboard');
-    }
-    if (tab === 'inventory') {
+    } else if (tab === 'inventory') {
       setActiveTab('inventory');
       navigate('/inventario');
-    }
-    if (tab === 'details') {
+    } else if (tab === 'details') {
       setActiveTab('details');
       navigate('/equipamentos');
+    } else if (tab === 'terminal' && isSuperuser) {
+      setActiveTab('terminal');
+      navigate('/terminal');
     }
   };
 
   return (
     <div className="min-h-screen bg-[#070b12] text-slate-100 flex flex-col font-sans selection:bg-rose-500/30 selection:text-rose-200">
-      {!isLoginPage && (
+      {!isAuthPage && (
         <Navbar
           activeTab={activeTab}
           onTabChange={handleMenuClick}
           onOpenApiConfig={() => setIsApiConfigModalOpen(true)}
           onRefreshData={() => loadData()}
+          onLogout={handleLogout}
           isRefreshing={isRefreshing}
           selectedAssetNome={selectedAsset?.nome}
+          currentUser={currentUser}
         />
       )}
 
-      <main className={isLoginPage ? 'flex-1 w-full' : 'flex-1 max-w-[1720px] w-full mx-auto p-4 lg:p-8'}>
-        {errorMessage && !isLoginPage ? (
+      <main className={isAuthPage ? 'flex-1 w-full' : 'flex-1 max-w-[1720px] w-full mx-auto p-4 lg:p-8'}>
+        {errorMessage && !isAuthPage ? (
           <div className="flex flex-col items-center justify-center p-12 border border-rose-500/40 bg-[#0b101b] rounded-xl shadow-[0_0_30px_rgba(239,68,68,0.15)] text-center min-h-[50vh]">
             <div className="w-16 h-16 bg-rose-500/20 rounded-full flex items-center justify-center mb-4 border border-rose-500/50">
               <span className="text-rose-500 text-3xl">⚠️</span>
@@ -228,12 +274,14 @@ export const App: React.FC = () => {
               element={
                 <AssetInventoryTable
                   assets={assets}
+                  isSuperuser={isSuperuser}
                   onSelectAsset={handleSelectAsset}
                   onEditAsset={(asset) => {
                     setSelectedAsset(asset);
                     setIsEditModalOpen(true);
                   }}
                   onConnectAsset={(asset) => {
+                    if (!isSuperuser) return;
                     setSelectedAsset(asset);
                     setIsConnectModalOpen(true);
                   }}
@@ -250,10 +298,13 @@ export const App: React.FC = () => {
                   <EquipmentDetails
                     asset={selectedAsset}
                     allAssets={assets}
+                    isSuperuser={isSuperuser}
                     onSelectAnotherAsset={setSelectedAsset}
                     onOpenEdit={() => setIsEditModalOpen(true)}
                     onOpenLinkCve={() => setIsLinkCveModalOpen(true)}
-                    onOpenConnect={() => setIsConnectModalOpen(true)}
+                    onOpenConnect={() => {
+                      if (isSuperuser) setIsConnectModalOpen(true);
+                    }}
                     onUnlinkCve={handleUnlinkCve}
                     onAddConnection={handleAddConnection}
                     onUpdateConnection={handleUpdateConnection}
@@ -261,7 +312,7 @@ export const App: React.FC = () => {
                   />
                 ) : (
                   <div className="p-8 text-center text-slate-500 font-mono mt-10">
-                    Nenhum equipamento selecionado ou cadastrado no banco de dados.
+                    Nenhum equipamento selecionado ou cadastrado sob sua responsabilidade.
                   </div>
                 )
               }
@@ -269,22 +320,30 @@ export const App: React.FC = () => {
 
             <Route
               path="/login"
-              element={<LoginView onLoginSuccess={() => loadData()} />}
+              element={<LoginView initialMode="login" onLoginSuccess={() => loadData()} />}
+            />
+
+            <Route
+              path="/register"
+              element={<LoginView initialMode="register" onLoginSuccess={() => loadData()} />}
             />
 
             <Route
               path="/terminal"
               element={
-                <div>
-                  <h1>Terminal em construção</h1>
-                </div>
+                <AdminTerminalView
+                  currentUser={currentUser}
+                  assets={assets}
+                  onMutated={() => loadData(selectedAsset?.id)}
+                  onBackToDashboard={() => handleMenuClick('dashboard')}
+                />
               }
             />
           </Routes>
         )}
       </main>
 
-      {!isLoginPage && (
+      {!isAuthPage && (
         <footer className="border-t border-slate-900 bg-[#05080e] px-4 lg:px-8 py-4 text-xs font-mono text-slate-500">
           <div className="max-w-[1720px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="flex items-center gap-3">
@@ -293,7 +352,7 @@ export const App: React.FC = () => {
               <span>REST API Endpoint: {apiUrl}</span>
             </div>
             <div>
-              <span>Modelo Espectral: Matriz Adjacente de Markov & Autovalor Máximo (λmax)</span>
+              <span>Modelo Espectral: Matriz Adjacente de Markov &amp; Autovalor Máximo (λmax)</span>
             </div>
           </div>
         </footer>
@@ -312,16 +371,23 @@ export const App: React.FC = () => {
 
           <LinkCveModal
             assetName={selectedAsset.nome}
+            assetOs={selectedAsset.sistemaOperacional}
             isOpen={isLinkCveModalOpen}
             onClose={() => setIsLinkCveModalOpen(false)}
             onLink={handleLinkCve}
+            onScan={handleScanCves}
           />
 
-          <ConnectTerminalModal
-            asset={selectedAsset}
-            isOpen={isConnectModalOpen}
-            onClose={() => setIsConnectModalOpen(false)}
-          />
+          {isSuperuser && (
+            <ConnectTerminalModal
+              asset={selectedAsset}
+              allAssets={assets}
+              isOpen={isConnectModalOpen}
+              isSuperuser={isSuperuser}
+              onClose={() => setIsConnectModalOpen(false)}
+              onMutated={() => loadData(selectedAsset.id)}
+            />
+          )}
         </>
       )}
 

@@ -24,8 +24,34 @@ export const RiskHeatmapMatrix: React.FC<RiskHeatmapMatrixProps> = ({
     destino: string;
     peso: number;
   } | null>(null);
+  const [onlyConnectedMatrix, setOnlyConnectedMatrix] = useState<'auto' | 'connected' | 'all'>('auto');
 
-  const n = metrics.heatmap.labels.length;
+  const rawN = metrics.heatmap.labels.length;
+
+  // Para redes grandes (ex.: 50 ativos), filtra automaticamente a submatriz de nós conectados (linha ou coluna > 0),
+  // permitindo alternar para a matriz completa N×N em 1 clique sem travar a visualização!
+  const connectedIndices = metrics.heatmap.labels
+    .map((_, idx) => idx)
+    .filter((idx) => {
+      const rowHas = (metrics.heatmap.matrix[idx] || []).some((v) => v > 0);
+      const colHas = metrics.heatmap.matrix.some((row) => (row[idx] || 0) > 0);
+      return rowHas || colHas;
+    });
+
+  const useCompactSubmatrix =
+    onlyConnectedMatrix === 'auto'
+      ? rawN > 14 && connectedIndices.length >= 2
+      : onlyConnectedMatrix === 'connected' && connectedIndices.length >= 2;
+
+  const activeIndices = useCompactSubmatrix
+    ? connectedIndices
+    : metrics.heatmap.labels.map((_, idx) => idx);
+
+  const displayLabels = activeIndices.map((idx) => metrics.heatmap.labels[idx]);
+  const displayMatrix = activeIndices.map((rIdx) =>
+    activeIndices.map((cIdx) => metrics.heatmap.matrix[rIdx]?.[cIdx] ?? 0)
+  );
+  const n = displayLabels.length;
 
   // Cálculo geométrico dinâmico de espaçamento, tamanho de fonte e truncamento conforme N (dimensão N×N)
   const calcMatrixLayout = (dim: number, expanded: boolean) => {
@@ -71,7 +97,20 @@ export const RiskHeatmapMatrix: React.FC<RiskHeatmapMatrixProps> = ({
                 : 'Interseção de vetores entre zonas de isolamento'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {rawN > 14 && connectedIndices.length >= 2 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setOnlyConnectedMatrix(useCompactSubmatrix ? 'all' : 'connected')
+                }
+                className="text-[11px] font-mono text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/40 px-2 py-0.5 rounded transition-colors cursor-pointer"
+              >
+                {useCompactSubmatrix
+                  ? `Submatriz Ativa (${n}×${n}) · Ver ${rawN}×${rawN}`
+                  : `Completa (${rawN}×${rawN}) · Filtrar Ativos`}
+              </button>
+            )}
             <span className="text-[11px] font-mono text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded bg-cyan-950/40">
               Densidade: {metrics.matrixDensity.toFixed(2)}
             </span>
@@ -94,19 +133,19 @@ export const RiskHeatmapMatrix: React.FC<RiskHeatmapMatrixProps> = ({
             Nenhum ativo cadastrado para montar a Matriz de Adjacência A.
           </div>
         ) : (
-          <div className="overflow-x-auto mb-4 pb-1">
+          <div className="overflow-auto max-h-[520px] mb-4 pb-1">
             <table className="w-full text-center border-collapse table-auto">
               <thead>
                 <tr>
-                  <th className="p-1.5 text-[11px] font-mono text-slate-500 text-left sticky left-0 bg-[#070b13] z-10">
+                  <th className="p-1.5 text-[11px] font-mono text-slate-500 text-left sticky top-0 left-0 bg-[#070b13] z-20">
                     Origem \ Dest.
                   </th>
-                  {metrics.heatmap.labels.map((lbl, idx) => (
+                  {displayLabels.map((lbl, idx) => (
                     <th
                       key={`${lbl}-${idx}`}
                       title={lbl}
                       style={{ minWidth: `${layout.minColPx}px` }}
-                      className={`p-1.5 ${layout.fontSize} font-mono font-semibold text-slate-300 truncate`}
+                      className={`p-1.5 ${layout.fontSize} font-mono font-semibold text-slate-300 truncate sticky top-0 bg-[#070b13] z-10`}
                     >
                       {formatLabel(lbl, layout.maxChars)}
                     </th>
@@ -114,8 +153,8 @@ export const RiskHeatmapMatrix: React.FC<RiskHeatmapMatrixProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {metrics.heatmap.matrix.map((row, rowIdx) => {
-                  const rowLabel = metrics.heatmap.labels[rowIdx] || `Nó ${rowIdx + 1}`;
+                {displayMatrix.map((row, rowIdx) => {
+                  const rowLabel = displayLabels[rowIdx] || `Nó ${rowIdx + 1}`;
                   return (
                     <tr key={rowIdx} className="hover:bg-slate-900/40">
                       <td
@@ -125,7 +164,7 @@ export const RiskHeatmapMatrix: React.FC<RiskHeatmapMatrixProps> = ({
                         {formatLabel(rowLabel, layout.maxChars + 2)}
                       </td>
                       {row.map((val, colIdx) => {
-                        const colLabel = metrics.heatmap.labels[colIdx] || `Nó ${colIdx + 1}`;
+                        const colLabel = displayLabels[colIdx] || `Nó ${colIdx + 1}`;
                         return (
                           <td key={colIdx} className="p-1">
                             <div

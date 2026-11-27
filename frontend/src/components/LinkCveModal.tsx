@@ -1,7 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { X, ShieldAlert, Plus, Check, Globe, PenTool, Search, AlertTriangle } from 'lucide-react';
-import { CveItem, SeverityLevel } from '../types';
+import {
+  X,
+  ShieldAlert,
+  Plus,
+  Check,
+  Globe,
+  PenTool,
+  Search,
+  AlertTriangle,
+  Radar,
+  CheckCircle2,
+} from 'lucide-react';
+import { CveItem, CveScanResponse, SeverityLevel } from '../types';
 
 export type CveLinkPayload = Partial<CveItem> & {
   id: string;
@@ -10,9 +21,11 @@ export type CveLinkPayload = Partial<CveItem> & {
 
 interface LinkCveModalProps {
   assetName: string;
+  assetOs?: string;
   isOpen: boolean;
   onClose: () => void;
   onLink: (cve: CveLinkPayload) => Promise<void> | void;
+  onScan: (query: string, limit: number) => Promise<CveScanResponse>;
 }
 
 const COMMON_CVES: CveItem[] = [
@@ -63,8 +76,19 @@ const COMMON_CVES: CveItem[] = [
   },
 ];
 
-export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, onClose, onLink }) => {
-  const [modoCadastro, setModoCadastro] = useState<'api' | 'manual'>('api');
+export const LinkCveModal: React.FC<LinkCveModalProps> = ({
+  assetName,
+  assetOs,
+  isOpen,
+  onClose,
+  onLink,
+  onScan,
+}) => {
+  const [modoCadastro, setModoCadastro] = useState<'scan' | 'api' | 'manual'>('scan');
+  const [scanQuery, setScanQuery] = useState(assetOs || '');
+  const [scanLimit, setScanLimit] = useState(5);
+  const [scanResultMsg, setScanResultMsg] = useState('');
+
   const [cveId, setCveId] = useState('');
   const [cvss, setCvss] = useState(8.5);
   const [descricao, setDescricao] = useState('');
@@ -72,6 +96,14 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
   const [severidade, setSeveridade] = useState<SeverityLevel>('High');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setScanQuery(assetOs || '');
+      setScanResultMsg('');
+      setErrorMsg('');
+    }
+  }, [isOpen, assetOs, assetName]);
 
   if (!isOpen) return null;
 
@@ -83,6 +115,37 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
       return err.message;
     }
     return fallback;
+  };
+
+  const handleAutoScanSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const termo = scanQuery.trim();
+    if (!termo) return;
+
+    setErrorMsg('');
+    setScanResultMsg('');
+    setIsLoading(true);
+    try {
+      const res = await onScan(termo, scanLimit);
+      if (res.linkedCount === 0) {
+        setScanResultMsg(
+          `Nenhuma CVE com score CVSS válido retornada pelo NIST para "${res.query}". Tente um termo mais específico (ex.: "OpenSSH 8.9" ou "Apache 2.4.49").`
+        );
+      } else {
+        setScanResultMsg(
+          `${res.linkedCount} CVE(s) vinculada(s) automaticamente: ${res.linkedCodes.join(', ')}.`
+        );
+      }
+    } catch (err) {
+      setErrorMsg(
+        extrairErro(
+          err,
+          'Falha ao consultar a API do NIST NVD. Você pode usar a aba "Buscar por Código" ou "Cadastrar Manualmente".'
+        )
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleApiLookupSubmit = async (e: React.FormEvent) => {
@@ -159,12 +222,12 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
           <div className="flex items-center gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-500" />
             <h2 className="text-base font-semibold text-white tracking-wide">
-              Vincular Nova CVE a {assetName}
+              Gestão Híbrida de CVEs — {assetName}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -177,7 +240,7 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
-              {modoCadastro === 'api' && (
+              {modoCadastro !== 'manual' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -186,32 +249,63 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
                   }}
                   className="px-3 py-1 rounded bg-amber-600/30 hover:bg-amber-600/50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold cursor-pointer transition-colors"
                 >
-                  Preencher "{cveId.trim().toUpperCase() || 'CVE'}" Manualmente →
+                  Alternar para Cadastro Manual →
                 </button>
               )}
             </div>
           )}
 
-          {/* Seletor de Modo: Buscar na API (NIST NVD) vs Cadastrar Manualmente */}
+          {scanResultMsg && (
+            <div className="p-3.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-xs font-mono text-emerald-300 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{scanResultMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+              >
+                Concluir
+              </button>
+            </div>
+          )}
+
           <div>
             <h3 className="text-xs font-mono uppercase text-slate-400 tracking-wider mb-2.5">
-              Escolha como deseja adicionar a CVE
+              Modo de Descoberta / Vinculação de CVE
             </h3>
-            <div className="grid grid-cols-2 gap-2.5 p-1 bg-[#060911] border border-slate-800 rounded-xl mb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1 bg-[#060911] border border-slate-800 rounded-xl mb-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setModoCadastro('scan');
+                  setErrorMsg('');
+                }}
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
+                  modoCadastro === 'scan'
+                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.2)]'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Radar className="w-4 h-4 text-emerald-400" />
+                Auto-Scan SO/Versão
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   setModoCadastro('api');
                   setErrorMsg('');
                 }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
                   modoCadastro === 'api'
                     ? 'bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 shadow-[0_0_12px_rgba(6,182,212,0.2)]'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Globe className="w-4 h-4 text-cyan-400" />
-                Buscar na API (NIST NVD)
+                Código CVE (NIST)
               </button>
 
               <button
@@ -220,18 +314,70 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
                   setModoCadastro('manual');
                   setErrorMsg('');
                 }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
                   modoCadastro === 'manual'
                     ? 'bg-amber-950/80 text-amber-300 border border-amber-500/40 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <PenTool className="w-4 h-4 text-amber-400" />
-                Cadastrar Manualmente
+                Manual
               </button>
             </div>
 
-            {modoCadastro === 'api' ? (
+            {modoCadastro === 'scan' ? (
+              <form
+                onSubmit={handleAutoScanSubmit}
+                className="p-4 rounded-xl bg-[#070b13] border border-emerald-500/30 space-y-3.5"
+              >
+                <div>
+                  <label className="block text-xs font-mono text-slate-300 mb-1">
+                    Software / Sistema Operacional e Versão (Auto-Scan NIST NVD v2.0)
+                  </label>
+                  <p className="text-[11px] font-mono text-slate-400 mb-2.5">
+                    O backend consulta a API oficial do NIST pelo software/versão do ativo (ex.:{' '}
+                    <span className="text-emerald-300">OpenSSH 8.9</span>,{' '}
+                    <span className="text-emerald-300">Apache 2.4.49</span>,{' '}
+                    <span className="text-emerald-300">PostgreSQL 15.4</span>), ordena pelas mais críticas e vincula automaticamente.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="sm:col-span-3 relative">
+                      <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ex: Apache 2.4.49 ou OpenSSH 8.9"
+                        value={scanQuery}
+                        onChange={(e) => setScanQuery(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 bg-[#060911] border border-slate-700 rounded-lg text-sm font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <select
+                        value={scanLimit}
+                        onChange={(e) => setScanLimit(Number(e.target.value))}
+                        title="Máximo de CVEs críticas a vincular"
+                        className="w-full px-2.5 py-2 bg-[#060911] border border-slate-700 rounded-lg text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value={3}>Top 3 CVEs</option>
+                        <option value={5}>Top 5 CVEs</option>
+                        <option value={10}>Top 10 CVEs</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="flex items-center justify-center gap-2 px-5 py-2 text-xs font-mono font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-lg shadow-[0_0_15px_rgba(16,185,129,0.35)] transition-all cursor-pointer"
+                  >
+                    <Radar className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                    {isLoading ? 'Escaneando NIST NVD...' : 'Executar Auto-Scan NIST'}
+                  </button>
+                </div>
+              </form>
+            ) : modoCadastro === 'api' ? (
               <form
                 onSubmit={handleApiLookupSubmit}
                 className="p-4 rounded-xl bg-[#070b13] border border-cyan-500/30 space-y-3"
@@ -241,7 +387,7 @@ export const LinkCveModal: React.FC<LinkCveModalProps> = ({ assetName, isOpen, o
                     Código Oficial da CVE (Consulta Automática no NIST NVD v2.0)
                   </label>
                   <p className="text-[11px] font-mono text-slate-400 mb-2.5">
-                    Digite apenas o identificador (ex.: <span className="text-cyan-300">CVE-2021-44228</span>, <span className="text-cyan-300">CVE-2023-44487</span>). O backend buscará automaticamente a nota CVSS, severidade, vetor de ataque e descrição oficial.
+                    Digite apenas o identificador (ex.: <span className="text-cyan-300">CVE-2021-44228</span>, <span className="text-cyan-300">CVE-2023-44487</span>).
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <div className="relative flex-1">

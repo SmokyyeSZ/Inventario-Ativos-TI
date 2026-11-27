@@ -21,12 +21,16 @@ export const ApiConfigModal: React.FC<ApiConfigModalProps> = ({ isOpen, onClose,
     setMessage('Verificando conexão com o endpoint Django...');
     try {
       const target = url.endsWith('/') ? url : `${url}/`;
-      await axios.get(`${target}metrics/`, { timeout: 3000 });
+      const token = localStorage.getItem('accessToken');
+      await axios.get(`${target}metrics/`, {
+        timeout: 3000,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       setStatus('success');
-      setMessage('Conexão estabelecida com sucesso com o backend Python/Django!');
+      setMessage('Conexão autenticada estabelecida com sucesso com o backend Python/Django!');
     } catch {
       setStatus('failed');
-      setMessage('Não foi possível conectar a este endpoint no momento. O frontend continuará operando normalmente em modo de interface.');
+      setMessage('Não foi possível conectar a este endpoint no momento. Verifique a URL ou se o servidor Django está ativo.');
     }
   };
 
@@ -46,7 +50,7 @@ export const ApiConfigModal: React.FC<ApiConfigModalProps> = ({ isOpen, onClose,
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -69,10 +73,11 @@ export const ApiConfigModal: React.FC<ApiConfigModalProps> = ({ isOpen, onClose,
 
           <div className="p-3.5 bg-[#060911] rounded-lg border border-slate-800 text-xs font-mono space-y-1.5 text-slate-400">
             <p className="text-slate-300 font-semibold">Rotas REST consumidas pelo frontend:</p>
-            <p>• <span className="text-cyan-400">GET</span> /metrics/ - Métricas e matrizes de risco</p>
-            <p>• <span className="text-cyan-400">GET/POST</span> /assets/ - Lista e criação de ativos</p>
-            <p>• <span className="text-amber-400">POST/DEL</span> /assets/:id/cves/ - Vínculo de CVEs</p>
-            <p>• <span className="text-rose-400">POST</span> /assets/:id/ping/ - Teste de conexão</p>
+            <p>• <span className="text-cyan-400">POST</span> /auth/register/ · /auth/logout/ · <span className="text-cyan-400">GET</span> /auth/me/</p>
+            <p>• <span className="text-cyan-400">GET</span> /metrics/ - Métricas espectrais e matrizes</p>
+            <p>• <span className="text-cyan-400">GET/POST</span> /equipamentos/ - Inventário polimórfico</p>
+            <p>• <span className="text-amber-400">POST</span> /equipamentos/:id/scan-cves/ - Auto-Scan NIST</p>
+            <p>• <span className="text-emerald-400">POST</span> /admin/terminal/ - Console Root (Superuser)</p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -91,15 +96,13 @@ export const ApiConfigModal: React.FC<ApiConfigModalProps> = ({ isOpen, onClose,
               </span>
             )}
             {status === 'failed' && (
-              <span className="flex items-center gap-1.5 text-xs text-amber-400 font-mono">
-                <AlertCircle className="w-3.5 h-3.5" /> Standby local
+              <span className="flex items-center gap-1.5 text-xs text-rose-400 font-mono">
+                <AlertCircle className="w-3.5 h-3.5" /> Indisponível
               </span>
             )}
           </div>
 
-          {message && (
-            <p className="text-xs text-slate-400">{message}</p>
-          )}
+          {message && <p className="text-xs text-slate-400">{message}</p>}
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
             <button
